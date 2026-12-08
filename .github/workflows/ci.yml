@@ -31,6 +31,7 @@ jobs:
           - arch: x64
             label: Legacy Win7 Static /MT
             extra: "-DPL_LEGACY_TARGET=win7 -DPL_STATIC_RUNTIME=ON"
+            check_win7_subsystem: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,15 +43,33 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
-      - name: Build & Run 90-Assertion Standalone Suite
+      - name: Build & Run Standalone RFC 2217 Test Suite
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }} -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ matrix.extra }}
           cmake --build PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }}
           ctest --test-dir PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }} --output-on-failure
+      - name: Verify PE Subsystem 6.01 (Windows 7 Legacy Target)
+        if: ${{ matrix.check_win7_subsystem == true }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($bin in @(
+            "PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }}/pl_provider_rfc2217.dll",
+            "PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }}/test_rfc2217_provider.exe"
+          )) {
+            $hdr = dumpbin /HEADERS $bin | Out-String
+            if ($hdr -notmatch '6\.01\s+subsystem version') {
+              throw "Expected 6.01 subsystem version in $bin"
+            }
+            Write-Host "Verified 6.01 subsystem version on $bin"
+          }
 
   linux-gcc:
-    name: Linux GCC (.so ABI v1)
+    name: Linux GCC (.so ABI v1 + ser2net V3 Interop)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -61,8 +80,64 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/PeripheralLink
           path: PeripheralLink
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - run: |
+      - name: Install Build & ser2net Interop Tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat
+      - name: Build & Run Standalone RFC 2217 Test Suite
+        run: |
           cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build PeripheralLink-Provider-Rfc2217/build/linux
           ctest --test-dir PeripheralLink-Provider-Rfc2217/build/linux --output-on-failure
+      - name: Run Third-Party ser2net RFC 2217 V3 Interoperability Test
+        run: |
+          python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+            PeripheralLink-Provider-Rfc2217/build/linux/test_rfc2217_provider \
+            PeripheralLink-Provider-Rfc2217/build/linux/pl_provider_rfc2217.so
+
+  linux-clang-fuzz:
+    name: Linux Clang (ASan/UBSan + libFuzzer Wire Parser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          path: PeripheralLink
+      - name: Install Ninja & Clang
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+      - name: Build & Test with ASan + UBSan
+        run: |
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/clang-asan -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DPL_RFC2217_ENABLE_ASAN=ON -DPL_RFC2217_ENABLE_UBSAN=ON
+          cmake --build PeripheralLink-Provider-Rfc2217/build/clang-asan -j 4
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build/clang-asan --output-on-failure
+      - name: Build & Run Bounded libFuzzer Smoke Campaign
+        run: |
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/clang-fuzz -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DPL_RFC2217_BUILD_TESTS=OFF -DPL_RFC2217_BUILD_FUZZ=ON
+          cmake --build PeripheralLink-Provider-Rfc2217/build/clang-fuzz --target fuzz_rfc2217_wire -j 4
+          ./PeripheralLink-Provider-Rfc2217/build/clang-fuzz/fuzz_rfc2217_wire -runs=25000 -max_total_time=20
+
+  macos-clang:
+    name: macOS Clang (.dylib ABI v1)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          path: PeripheralLink
+      - name: Install Ninja
+        run: brew install ninja
+      - name: Build & Run Standalone RFC 2217 Test Suite
+        run: |
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build PeripheralLink-Provider-Rfc2217/build/macos -j 4
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build/macos --output-on-failure

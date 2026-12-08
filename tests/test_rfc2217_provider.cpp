@@ -143,10 +143,14 @@ bool find_bytes(const std::vector<uint8_t>& haystack, const std::vector<uint8_t>
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "Usage: test_rfc2217_provider <path/to/pl_provider_rfc2217.dll|.so>\n";
+        std::cerr << "Usage: test_rfc2217_provider <path/to/pl_provider_rfc2217.dll|.so> [--interop-uri <rfc2217:...>] \n";
         return 2;
     }
     const char* lib_path = argv[1];
+    const char* interop_uri = nullptr;
+    if (argc >= 4 && std::string_view(argv[2]) == "--interop-uri") {
+        interop_uri = argv[3];
+    }
 
 #if defined(_WIN32)
     WSADATA wsa{};
@@ -197,6 +201,98 @@ int main(int argc, char** argv) {
           std::string_view(desc.config_schema_json).find("2020-12") != std::string_view::npos,
           "schema_draft_2020_12");
     check(g_diag_count.load() > 0, "emitted_init_diagnostic");
+
+    /* Optional third-party RFC 2217 server interop mode (e.g., ser2net over Linux PTY) */
+    if (interop_uri != nullptr) {
+        char cfg[1024] = {};
+        size_t len = sizeof(cfg);
+        check(desc.parse_uri(desc.provider_ctx, interop_uri, cfg, &len) == PL_OK,
+              "interop_parse_uri", interop_uri);
+        PlTransportHandle h = nullptr;
+        check(desc.create_instance(desc.provider_ctx, cfg, &h) == PL_OK && h != nullptr,
+              "interop_create_instance");
+        int64_t os_err = 0;
+        int32_t orc = desc.device_vtable->open(h, 4000, &never_cancelled, nullptr, &os_err);
+        check(orc == PL_OK, "interop_open_external_rfc2217_server",
+              "rc=" + std::to_string(orc) + " os_err=" + std::to_string(os_err));
+        if (orc == PL_OK) {
+            int32_t st = desc.device_vtable->get_state(h);
+            char info[2048] = {};
+            size_t ilen = sizeof(info);
+            check(desc.device_vtable->get_info_json(h, info, &ilen) == PL_OK, "interop_get_info_json");
+            std::string_view info_sv(info, ilen);
+            check(st == 1 && info_sv.find("\"com_port_negotiated\":true") != std::string_view::npos,
+                  "interop_rfc2217_com_port_negotiated", std::string(info_sv));
+
+            /* 1. ASCII PLDL round-trip through external RFC 2217 server -> kernel PTY -> responder */
+            const char* req = "@ID?\r\n";
+            size_t written = 0;
+            check(desc.stream_vtable->write(
+                      h, reinterpret_cast<const uint8_t*>(req), std::strlen(req),
+                      &written, 2000, &never_cancelled, nullptr, &os_err) == PL_OK &&
+                  written == std::strlen(req),
+                  "interop_write_id_query");
+
+            std::string acc;
+            auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
+            while (acc.find('\n') == std::string::npos && std::chrono::steady_clock::now() < deadline) {
+                uint8_t rb[256] = {};
+                size_t got = 0;
+                int32_t rrc = desc.stream_vtable->read(h, rb, sizeof(rb), &got, 500, &never_cancelled, nullptr, &os_err);
+                if (rrc == PL_OK && got > 0) {
+                    acc.append(reinterpret_cast<const char*>(rb), got);
+                } else if (rrc != PL_ERR_TIMEOUT) {
+                    break;
+                }
+            }
+            check(acc.find("OK PL-REF-LP1") != std::string::npos, "interop_read_id_reply", acc);
+
+            /* 2. 8-bit binary transparency with literal 0xFF (IAC) bytes through external RFC 2217 server */
+            const std::vector<uint8_t> bin_req = {'B', 'I', 'N', ':', 0x01, 0xFF, 0xFF, 0xFE, 0x55, '\n'};
+            written = 0;
+            check(desc.stream_vtable->write(
+                      h, bin_req.data(), bin_req.size(),
+                      &written, 2000, &never_cancelled, nullptr, &os_err) == PL_OK &&
+                  written == bin_req.size(),
+                  "interop_write_binary_with_0xFF");
+
+            std::vector<uint8_t> bin_rx;
+            deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
+            while (bin_rx.size() < bin_req.size() && std::chrono::steady_clock::now() < deadline) {
+                uint8_t rb[256] = {};
+                size_t got = 0;
+                int32_t rrc = desc.stream_vtable->read(h, rb, sizeof(rb), &got, 500, &never_cancelled, nullptr, &os_err);
+                if (rrc == PL_OK && got > 0) {
+                    bin_rx.insert(bin_rx.end(), rb, rb + got);
+                } else if (rrc != PL_ERR_TIMEOUT) {
+                    break;
+                }
+            }
+            check(bin_rx == bin_req, "interop_binary_0xFF_roundtrip_exact",
+                  "rx_bytes=" + std::to_string(bin_rx.size()));
+
+            ilen = sizeof(info);
+            check(desc.device_vtable->get_info_json(h, info, &ilen) == PL_OK, "interop_final_info_json");
+            std::string_view final_info(info, ilen);
+            check(final_info.find("\"iac_escapes_tx\":0") == std::string_view::npos &&
+                  final_info.find("\"iac_unescapes_rx\":0") == std::string_view::npos,
+                  "interop_iac_escape_counters_nonzero", std::string(final_info));
+
+            check(desc.stream_vtable->flush(h, &os_err) == PL_OK, "interop_flush");
+            check(desc.device_vtable->reset(h, 2000, &os_err) == PL_OK, "interop_reset");
+            check(desc.device_vtable->close(h) == PL_OK, "interop_close");
+        }
+        desc.destroy_instance(desc.provider_ctx, h);
+        check(desc.shutdown(desc.provider_ctx) == PL_OK, "interop_provider_shutdown");
+#if defined(_WIN32)
+        FreeLibrary(mod);
+        WSACleanup();
+#else
+        dlclose(mod);
+#endif
+        std::cout << "\nInterop Summary: " << g_pass << " passed, " << g_fail << " failed.\n";
+        return g_fail == 0 ? 0 : 1;
+    }
 
     /* 3. Discovery */
     {

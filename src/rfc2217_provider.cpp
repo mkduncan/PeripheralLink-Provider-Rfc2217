@@ -3089,3 +3089,58 @@ extern "C" PL_RFC2217_EXPORT int32_t pl_provider_v1_init(
     return PL_OK;
     PL_RFC_ABI_CATCH()
 }
+
+#if defined(PL_RFC2217_ENABLE_FUZZ_HOOK)
+extern "C" void pl_rfc2217_fuzz_one_input(const uint8_t* data, size_t size) {
+    if (!data || size == 0) return;
+
+    /* 1. Fuzz streaming Telnet/RFC 2217 WireParser (whole-buffer & 1-byte chunk splits) */
+    struct Sink {
+        size_t data_bytes{0};
+        size_t neg_count{0};
+        size_t subneg_count{0};
+    };
+    auto on_data = [](void* ctx, uint8_t, bool) { static_cast<Sink*>(ctx)->data_bytes++; };
+    auto on_neg  = [](void* ctx, uint8_t, uint8_t) { static_cast<Sink*>(ctx)->neg_count++; };
+    auto on_sub  = [](void* ctx, uint8_t, const uint8_t*, size_t) { static_cast<Sink*>(ctx)->subneg_count++; };
+
+    Sink whole_sink{};
+    rfc2217::WireParser::Callbacks cb_whole{on_data, on_neg, on_sub, &whole_sink};
+    rfc2217::WireParser p_whole;
+    p_whole.feed(data, size, cb_whole);
+
+    Sink chunk_sink{};
+    rfc2217::WireParser::Callbacks cb_chunk{on_data, on_neg, on_sub, &chunk_sink};
+    rfc2217::WireParser p_chunk;
+    for (size_t i = 0; i < size; ++i) {
+        p_chunk.feed(data + i, 1, cb_chunk);
+    }
+    if (whole_sink.data_bytes != chunk_sink.data_bytes ||
+        whole_sink.neg_count != chunk_sink.neg_count ||
+        whole_sink.subneg_count != chunk_sink.subneg_count) {
+        std::abort();
+    }
+
+    /* 2. Fuzz in-process RFC 2217 + PLDL wire server parser */
+    SimulatedRfc2217Server sim;
+    sim.reset();
+    sim.feed_client_wire(data, size);
+    (void)sim.take_server_wire();
+
+    /* 3. Fuzz bounded JSON configuration object parser and semantic validator */
+    const size_t str_len = std::min<size_t>(size, 8192u);
+    std::string text(reinterpret_cast<const char*>(data), str_len);
+    std::map<std::string, SimpleJsonVal> fields;
+    std::string err;
+    MinimalJsonObjectParser jp(text);
+    (void)jp.parse_root_object(fields, err);
+
+    Rfc2217Config cfg;
+    (void)parse_and_validate_config(text.c_str(), cfg, err);
+
+    /* 4. Fuzz RFC 2217 URI parser */
+    char out_json[1024];
+    size_t out_len = sizeof(out_json);
+    (void)rfc2217_parse_uri(nullptr, text.c_str(), out_json, &out_len);
+}
+#endif
