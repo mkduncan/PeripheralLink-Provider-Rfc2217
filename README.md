@@ -17,12 +17,12 @@ Demonstrates PeripheralLink's **Zero Core Privilege** extension architecture: a 
 | `uri_schemes` | `rfc2217`, `sim-rfc2217` |
 | `capabilities` | `device`, `stream` |
 | Entry Symbol | `pl_provider_v1_init` (Extension ABI v1) |
-| Platforms Tested | Windows (MSVC x64, MSVC x86), Linux (GCC 15.2) |
+| Platforms Tested | Windows `x64` (MSVC `19.51`, Clang `23` ASan+UBSan, OpenJDK `21` JNI), Linux `x86_64` (GCC `15.2` `.so`) — see [`docs/VERIFICATION.md`](docs/VERIFICATION.md) (32-bit `x86`, `macOS`, `ARM64`, and GitHub Actions CI workflows have not been run) |
 | Achieved Fidelity | **`V1`** (in-process simulated RFC 2217 endpoint) and **`V2`** (real OS loopback TCP against the provider's own local test server) |
 
 > **Honest Interoperability & Limitations Notice:**
 > - **Self-tested interoperability only:** All live TCP tests run against this repository's own loopback test server. Interoperability against independent third-party RFC 2217 servers (such as `ser2net` or physical network serial servers, `V3`/`V5`) has **not** yet been tested and is not claimed.
-> - **Known protocol/runtime caveats:** See [`docs/extension-proof.md`](docs/extension-proof.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for current wire coverage and tracked conformance work (including POSIX `SIGPIPE` hardening, Telnet negotiation conformance, flow-control commands 108/109, and exception-boundary hardening).
+> - **Known protocol/runtime caveats:** POSIX `SIGPIPE` protection, Telnet/RFC 2217 negotiation conformance, server flow-control commands 108/109, and C ABI exception firewalls are implemented and recorded in [`docs/VERIFICATION.md`](docs/VERIFICATION.md). Bounded name resolution, full-duplex concurrency, third-party server interop, and a wire-parser fuzz target remain open; see [`docs/extension-proof.md`](docs/extension-proof.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 ## URI Grammar
 
