@@ -1,10 +1,15 @@
 name: PeripheralLink-Provider-Rfc2217 CI (Out-of-Tree ABI v1)
 
 on:
+  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, 'ci/**' ]
   pull_request:
     branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -13,6 +18,7 @@ jobs:
   windows-msvc:
     name: Windows ${{ matrix.arch }} (${{ matrix.label }})
     runs-on: windows-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         include:
@@ -46,6 +52,7 @@ jobs:
   linux-gcc:
     name: Linux GCC (.so ABI v1)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
