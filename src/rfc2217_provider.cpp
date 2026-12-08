@@ -1518,8 +1518,13 @@ struct Rfc2217Instance {
 
     /* Telnet & RFC 2217 negotiated state / telemetry */
     std::array<bool, 256> local_will_sent{};
+    std::array<bool, 256> local_enabled{};
     std::array<bool, 256> remote_do_sent{};
+    std::array<bool, 256> remote_enabled{};
     bool com_port_negotiated{false};
+    bool com_port_refused{false};
+    bool com_port_subneg_sent{false};
+    bool remote_suspended{false};
     bool binary_negotiated{false};
     uint32_t negotiated_baud{115200};
     uint8_t negotiated_data_bits{8};
@@ -1568,8 +1573,13 @@ struct Rfc2217Instance {
         pending_tx_wire.clear();
         stream_desynced = false;
         local_will_sent.fill(false);
+        local_enabled.fill(false);
         remote_do_sent.fill(false);
+        remote_enabled.fill(false);
         com_port_negotiated = false;
+        com_port_refused = false;
+        com_port_subneg_sent = false;
+        remote_suspended = false;
         binary_negotiated = false;
         negotiated_baud = cfg.baud_rate;
         negotiated_data_bits = cfg.data_bits;
@@ -1587,37 +1597,91 @@ struct Rfc2217Instance {
         subneg_received = 0;
     }
 
-    bool client_option_supported(uint8_t opt) const {
+    bool local_option_supported(uint8_t opt) const {
         return opt == rfc2217::kOptBinary || opt == rfc2217::kOptSga || opt == rfc2217::kOptComPort;
+    }
+
+    bool remote_option_supported(uint8_t opt) const {
+        /* RFC 2217 option 44 is negotiated client-WILL / server-DO only */
+        return opt == rfc2217::kOptBinary || opt == rfc2217::kOptSga;
+    }
+
+    void append_com_port_config_subnegs_locked(std::vector<uint8_t>& wire) {
+        if (com_port_subneg_sent) return;
+        com_port_subneg_sent = true;
+        rfc2217::append_com_port_subneg(wire, rfc2217::kCmdSignature, nullptr, 0, &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_set_baudrate(wire, rfc2217::kCmdSetBaudrate, cfg.baud_rate, &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetDatasize, cfg.data_bits, &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetParity, rfc2217::parity_char_to_wire(cfg.parity), &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetStopsize, rfc2217::stop_bits_to_wire(cfg.stop_bits), &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetControl, rfc2217::flow_str_to_wire(cfg.flow_control), &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetControl, rfc2217::kCtrlDtrOn, &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetControl, rfc2217::kCtrlRtsOn, &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetLinestateMask, 0xFFu, &iac_escapes_tx);
+        subneg_sent++;
+        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetModemstateMask, 0xFFu, &iac_escapes_tx);
+        subneg_sent++;
     }
 
     void handle_server_negotiate(uint8_t verb, uint8_t opt) {
         if (verb == rfc2217::kWill) {
-            if (client_option_supported(opt)) {
-                if (opt == rfc2217::kOptComPort) com_port_negotiated = true;
-                if (opt == rfc2217::kOptBinary)  binary_negotiated = true;
+            if (remote_option_supported(opt)) {
+                remote_enabled[opt] = true;
                 if (!remote_do_sent[opt]) {
                     rfc2217::append_telnet_cmd(tx_ctrl_queue, rfc2217::kDo, opt);
                     remote_do_sent[opt] = true;
                 }
             } else {
+                remote_enabled[opt] = false;
+                remote_do_sent[opt] = false;
                 rfc2217::append_telnet_cmd(tx_ctrl_queue, rfc2217::kDont, opt);
             }
         } else if (verb == rfc2217::kDo) {
-            if (client_option_supported(opt)) {
-                if (opt == rfc2217::kOptComPort) com_port_negotiated = true;
-                if (opt == rfc2217::kOptBinary)  binary_negotiated = true;
+            if (local_option_supported(opt)) {
+                local_enabled[opt] = true;
                 if (!local_will_sent[opt]) {
                     rfc2217::append_telnet_cmd(tx_ctrl_queue, rfc2217::kWill, opt);
                     local_will_sent[opt] = true;
                 }
+                if (opt == rfc2217::kOptComPort) {
+                    com_port_refused = false;
+                    com_port_negotiated = true;
+                    /* RFC 855: transmit COM-PORT-OPTION subnegotiations only after DO 44 is received */
+                    append_com_port_config_subnegs_locked(tx_ctrl_queue);
+                }
             } else {
+                local_enabled[opt] = false;
+                local_will_sent[opt] = false;
                 rfc2217::append_telnet_cmd(tx_ctrl_queue, rfc2217::kWont, opt);
             }
-        } else if (verb == rfc2217::kWont || verb == rfc2217::kDont) {
-            if (opt == rfc2217::kOptComPort) com_port_negotiated = false;
-            if (opt == rfc2217::kOptBinary)  binary_negotiated = false;
+        } else if (verb == rfc2217::kWont) {
+            /* Remote peer disables or refuses its WILL for opt (distinct from client local WILL) */
+            if (remote_enabled[opt]) {
+                rfc2217::append_telnet_cmd(tx_ctrl_queue, rfc2217::kDont, opt);
+            }
+            remote_enabled[opt] = false;
+            remote_do_sent[opt] = false;
+        } else if (verb == rfc2217::kDont) {
+            /* Remote peer refuses or disables client's local WILL for opt */
+            if (local_enabled[opt]) {
+                rfc2217::append_telnet_cmd(tx_ctrl_queue, rfc2217::kWont, opt);
+            }
+            local_enabled[opt] = false;
+            local_will_sent[opt] = false;
+            if (opt == rfc2217::kOptComPort) {
+                com_port_negotiated = false;
+                com_port_refused = true;
+            }
         }
+        binary_negotiated = local_enabled[rfc2217::kOptBinary] && remote_enabled[rfc2217::kOptBinary];
     }
 
     void handle_server_subneg(uint8_t opt, const uint8_t* body, size_t len) {
@@ -1636,6 +1700,16 @@ struct Rfc2217Instance {
             case rfc2217::kCmdSignature:
                 if (arg && arg_len > 0) {
                     server_signature.assign(reinterpret_cast<const char*>(arg), arg_len);
+                } else {
+                    /* RFC 2217 SIGNATURE request from server: answer with client signature */
+                    const char* client_sig = "PeripheralLink-RFC2217-0.1.0";
+                    rfc2217::append_com_port_subneg(
+                        tx_ctrl_queue,
+                        rfc2217::kCmdSignature,
+                        reinterpret_cast<const uint8_t*>(client_sig),
+                        std::strlen(client_sig),
+                        &iac_escapes_tx);
+                    subneg_sent++;
                 }
                 break;
             case rfc2217::kCmdSetBaudrate:
@@ -1670,6 +1744,12 @@ struct Rfc2217Instance {
             case rfc2217::kCmdNotifyModemstate:
                 if (arg && arg_len >= 1) modem_state = arg[0];
                 break;
+            case rfc2217::kCmdFlowcontrolSuspend:
+                remote_suspended = true;
+                break;
+            case rfc2217::kCmdFlowcontrolResume:
+                remote_suspended = false;
+                break;
             default:
                 break;
         }
@@ -1688,9 +1768,10 @@ struct Rfc2217Instance {
 
     std::vector<uint8_t> build_initial_handshake_locked() {
         std::vector<uint8_t> wire;
-        wire.reserve(128);
+        wire.reserve(32);
 
-        /* Telnet option negotiations for 8-bit binary + SGA + RFC 2217 Com Port Control */
+        /* Telnet option negotiations only: RFC 855 requires waiting for server DO 44 before any SB 44,
+         * and RFC 2217 defines client WILL 44 / server DO 44 (never client DO 44). */
         auto send_will = [&](uint8_t opt) {
             rfc2217::append_telnet_cmd(wire, rfc2217::kWill, opt);
             local_will_sent[opt] = true;
@@ -1705,29 +1786,6 @@ struct Rfc2217Instance {
         send_will(rfc2217::kOptSga);
         send_do(rfc2217::kOptSga);
         send_will(rfc2217::kOptComPort);
-        send_do(rfc2217::kOptComPort);
-
-        /* RFC 2217 serial port configuration subnegotiations */
-        rfc2217::append_com_port_subneg(wire, rfc2217::kCmdSignature, nullptr, 0, &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_set_baudrate(wire, rfc2217::kCmdSetBaudrate, cfg.baud_rate, &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetDatasize, cfg.data_bits, &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetParity, rfc2217::parity_char_to_wire(cfg.parity), &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetStopsize, rfc2217::stop_bits_to_wire(cfg.stop_bits), &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetControl, rfc2217::flow_str_to_wire(cfg.flow_control), &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetControl, rfc2217::kCtrlDtrOn, &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetControl, rfc2217::kCtrlRtsOn, &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetLinestateMask, 0xFFu, &iac_escapes_tx);
-        subneg_sent++;
-        rfc2217::append_single_byte_cmd(wire, rfc2217::kCmdSetModemstateMask, 0xFFu, &iac_escapes_tx);
-        subneg_sent++;
 
         return wire;
     }
@@ -1793,6 +1851,61 @@ struct Rfc2217Instance {
             if (cancel_fn && cancel_fn(cancel_ctx)) {
                 if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
                 return PL_ERR_CANCELLED;
+            }
+
+            /* Honor RFC 2217 server FLOWCONTROL-SUSPEND (108): poll RX for RESUME (109) before sending */
+            while (remote_suspended) {
+                if (cancel_fn && cancel_fn(cancel_ctx)) {
+                    if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
+                    return PL_ERR_CANCELLED;
+                }
+                int rx_slice = 0;
+                if (!nonblocking_poll) {
+                    auto now = std::chrono::steady_clock::now();
+                    if (now >= end) {
+                        if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
+                        return PL_ERR_TIMEOUT;
+                    }
+                    int64_t rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - now).count();
+                    rx_slice = static_cast<int>(std::min<int64_t>(25, std::max<int64_t>(1, rem_ms)));
+                }
+                short rrev = 0;
+                int rpr = poll_socket(sock, POLLIN, rx_slice, &rrev);
+                if (rpr == 0) {
+                    if (nonblocking_poll || std::chrono::steady_clock::now() >= end) {
+                        if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
+                        return PL_ERR_TIMEOUT;
+                    }
+                    continue;
+                }
+                if (rpr < 0) {
+                    if (out_os_err) *out_os_err = last_socket_error();
+                    faulted = true;
+                    if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
+                    return PL_ERR_IO;
+                }
+                std::array<uint8_t, 1024> rx_tmp{};
+                auto got = ::recv(sock, reinterpret_cast<char*>(rx_tmp.data()), static_cast<int>(rx_tmp.size()), 0);
+                if (got == 0) {
+                    faulted = true;
+                    if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
+                    return PL_ERR_DISCONNECTED;
+                }
+                if (got < 0) {
+                    int64_t err = last_socket_error();
+                    if (is_would_block(err)) {
+                        if (nonblocking_poll) {
+                            if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
+                            return PL_ERR_TIMEOUT;
+                        }
+                        continue;
+                    }
+                    if (out_os_err) *out_os_err = err;
+                    faulted = true;
+                    if (out_wire_bytes_sent) *out_wire_bytes_sent = total_sent;
+                    return PL_ERR_DISCONNECTED;
+                }
+                feed_rx_wire_locked(rx_tmp.data(), static_cast<size_t>(got));
             }
 
             int slice = 0;
@@ -1894,7 +2007,7 @@ struct Rfc2217Instance {
             auto got = ::recv(sock, reinterpret_cast<char*>(tmp.data()), static_cast<int>(tmp.size()), 0);
             if (got <= 0) break;
             feed_rx_wire_locked(tmp.data(), static_cast<size_t>(got));
-            if (!tx_ctrl_queue.empty() && !stream_desynced) {
+            if (!tx_ctrl_queue.empty() && !stream_desynced && !remote_suspended) {
                 int64_t ignored_os = 0;
                 (void)transmit_wire_locked(nullptr, 0, 0u, nullptr, nullptr, &ignored_os);
             }
@@ -2355,7 +2468,7 @@ int32_t rfc2217_open(PlTransportHandle h,
 
     inst->sock = s;
 
-    /* Transmit initial RFC 2217 Telnet option & serial parameter subnegotiation block */
+    /* Phase 1: Transmit Telnet option negotiations (WILL/DO BINARY, WILL/DO SGA, WILL COM-PORT) */
     auto handshake = inst->build_initial_handshake_locked();
     inst->pending_tx_wire.insert(inst->pending_tx_wire.end(), handshake.begin(), handshake.end());
     int32_t hrc = inst->flush_pending_tx_until_locked(end, nonblocking_poll, cancel_fn, cancel_ctx, out_os_err);
@@ -2367,7 +2480,93 @@ int32_t rfc2217_open(PlTransportHandle h,
         return hrc;
     }
 
-    /* Non-blocking drain of any immediate Telnet/RFC 2217 negotiation replies without stalling */
+    /* Phase 2: Wait briefly within deadline for server DO 44 (confirm) or DONT 44 (refuse).
+     * Silent non-RFC2217 TCP listeners remain open in Unverified state (get_state() == 2). */
+    auto probe_end = end;
+    if (!nonblocking_poll) {
+        auto cap_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+        if (cap_end < probe_end) probe_end = cap_end;
+    }
+    std::array<uint8_t, 2048> probe_rx{};
+    while (!inst->com_port_negotiated && !inst->com_port_refused) {
+        if (cancel_fn && cancel_fn(cancel_ctx)) {
+            close_socket(inst->sock);
+            inst->sock = kInvalidSocket;
+            return PL_ERR_CANCELLED;
+        }
+        int slice = 0;
+        if (!nonblocking_poll) {
+            auto now = std::chrono::steady_clock::now();
+            if (now >= probe_end) break;
+            int64_t rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(probe_end - now).count();
+            slice = static_cast<int>(std::min<int64_t>(25, std::max<int64_t>(1, rem_ms)));
+        }
+        short revents = 0;
+        int pr = poll_socket(inst->sock, POLLIN, slice, &revents);
+        if (pr == 0) {
+            if (nonblocking_poll || std::chrono::steady_clock::now() >= probe_end) break;
+            continue;
+        }
+        if (pr < 0) {
+            if (out_os_err) *out_os_err = last_socket_error();
+            close_socket(inst->sock);
+            inst->sock = kInvalidSocket;
+            return PL_ERR_IO;
+        }
+        auto got = ::recv(inst->sock, reinterpret_cast<char*>(probe_rx.data()), static_cast<int>(probe_rx.size()), 0);
+        if (got == 0) {
+            close_socket(inst->sock);
+            inst->sock = kInvalidSocket;
+            return PL_ERR_DISCONNECTED;
+        }
+        if (got < 0) {
+            int64_t err = last_socket_error();
+            if (is_would_block(err)) {
+                if (nonblocking_poll) break;
+                continue;
+            }
+            if (out_os_err) *out_os_err = err;
+            close_socket(inst->sock);
+            inst->sock = kInvalidSocket;
+            return PL_ERR_DISCONNECTED;
+        }
+        inst->feed_rx_wire_locked(probe_rx.data(), static_cast<size_t>(got));
+        if (!inst->tx_ctrl_queue.empty()) {
+            inst->pending_tx_wire.insert(inst->pending_tx_wire.end(),
+                                         inst->tx_ctrl_queue.begin(), inst->tx_ctrl_queue.end());
+            inst->tx_ctrl_queue.clear();
+            int32_t crc = inst->flush_pending_tx_until_locked(end, nonblocking_poll, cancel_fn, cancel_ctx, out_os_err);
+            if (crc != PL_OK) {
+                inst->pending_tx_wire.clear();
+                close_socket(inst->sock);
+                inst->sock = kInvalidSocket;
+                return crc;
+            }
+        }
+        if (nonblocking_poll) break;
+    }
+
+    if (inst->com_port_refused) {
+        inst->pending_tx_wire.clear();
+        inst->tx_ctrl_queue.clear();
+        close_socket(inst->sock);
+        inst->sock = kInvalidSocket;
+        return PL_ERR_PROTOCOL;
+    }
+
+    /* Flush any follow-up COM-PORT subnegotiations queued on DO 44 and drain immediate replies */
+    if (!inst->tx_ctrl_queue.empty()) {
+        inst->pending_tx_wire.insert(inst->pending_tx_wire.end(),
+                                     inst->tx_ctrl_queue.begin(), inst->tx_ctrl_queue.end());
+        inst->tx_ctrl_queue.clear();
+        int32_t src = inst->flush_pending_tx_until_locked(end, nonblocking_poll, cancel_fn, cancel_ctx, out_os_err);
+        if (src != PL_OK) {
+            inst->pending_tx_wire.clear();
+            close_socket(inst->sock);
+            inst->sock = kInvalidSocket;
+            return src;
+        }
+    }
     inst->drain_ready_socket_nonblocking_locked();
 
     inst->opened = true;
@@ -2474,7 +2673,9 @@ int32_t rfc2217_get_state(PlTransportHandle h) {
         if (!inst) return 0;
         std::lock_guard lk(inst->mu);
         if (inst->faulted || inst->stream_desynced) return 3;
-        return inst->opened ? 1 : 0;
+        if (!inst->opened) return 0;
+        if (!inst->cfg.is_virtual && !inst->com_port_negotiated) return 2;
+        return 1;
     } catch (...) {
         return 3;
     }
@@ -2517,7 +2718,9 @@ int32_t rfc2217_write(PlTransportHandle h,
         return PL_OK;
     }
 
-    /* Live TCP mode: strictly honor deadline_ms (0 = honest non-blocking poll) and track app<->wire boundaries */
+    /* Live TCP mode: observe any already-queued server control frames (e.g. FLOWCONTROL-SUSPEND 108)
+     * before putting new application bytes on the wire, strictly honoring deadline_ms. */
+    inst->drain_ready_socket_nonblocking_locked();
     const bool nonblocking_poll = (deadline_ms == 0);
     auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(deadline_ms);
 

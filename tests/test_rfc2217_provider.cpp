@@ -877,8 +877,10 @@ int main(int argc, char** argv) {
 #else
                 if (client >= 0) {
 #endif
-                    /* Read a tiny prefix then drop the peer with immediate TCP RST via SO_LINGER */
-                    char tmp[16];
+                    /* Complete negotiation quickly then drop peer with immediate TCP RST during write */
+                    const uint8_t do_com[3] = {0xFF, 0xFD, 0x2C};
+                    (void)::send(client, reinterpret_cast<const char*>(do_com), 3, 0);
+                    char tmp[64];
                     (void)::recv(client, tmp, sizeof(tmp), 0);
                     struct linger lg{};
                     lg.l_onoff = 1;
@@ -948,6 +950,239 @@ int main(int argc, char** argv) {
         check(rt_rc == PL_ERR_INTERNAL, "exception_firewall_catches_std_exception",
               "rc=" + std::to_string(rt_rc));
         desc_rt.shutdown(desc_rt.provider_ctx);
+    }
+
+    /* 7g. RFC 854/855/2217 negotiation conformance, DONT 44 refusal, silent Unverified state,
+     * server SIGNATURE request reply, and FLOWCONTROL-SUSPEND (108) / RESUME (109) pacing */
+    {
+        /* (a) Server waits 40ms before sending DO 44: client must NOT send DO 44 or any SB 44 beforehand */
+        auto listen_fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        bind(listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+        listen(listen_fd, 1);
+        socklen_t alen = sizeof(addr);
+        getsockname(listen_fd, reinterpret_cast<sockaddr*>(&addr), &alen);
+        uint16_t port = ntohs(addr.sin_port);
+
+        std::vector<uint8_t> pre_do_wire;
+        std::vector<uint8_t> post_do_wire;
+        std::atomic<bool> saw_client_sig_reply{false};
+        std::atomic<bool> saw_data_during_suspend{false};
+        std::atomic<bool> saw_data_after_resume{false};
+        std::atomic<bool> suspend_sent{false};
+
+        std::thread srv([&]() {
+            auto client = accept(listen_fd, nullptr, nullptr);
+#if defined(_WIN32)
+            if (client == INVALID_SOCKET) { close_test_socket(listen_fd); return; }
+#else
+            if (client < 0) { close_test_socket(listen_fd); return; }
+#endif
+            /* Read initial negotiation burst (15 bytes) and wait 40ms BEFORE sending DO 44 */
+            auto wait_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(40);
+            while (std::chrono::steady_clock::now() < wait_until) {
+                fd_set rfds{};
+                FD_ZERO(&rfds);
+                FD_SET(client, &rfds);
+                struct timeval tv{0, 5000};
+                if (::select(static_cast<int>(client) + 1, &rfds, nullptr, nullptr, &tv) > 0) {
+                    uint8_t b[512];
+                    auto n = ::recv(client, reinterpret_cast<char*>(b), sizeof(b), 0);
+                    if (n <= 0) break;
+                    pre_do_wire.insert(pre_do_wire.end(), b, b + n);
+                }
+            }
+
+            /* Send DO 44 + WONT 44 (must keep com_port_negotiated=true) + empty SIGNATURE request (100) */
+            const uint8_t srv_accept[] = {
+                0xFF, 0xFD, 0x2C,                 /* IAC DO COM-PORT */
+                0xFF, 0xFC, 0x2C,                 /* IAC WONT COM-PORT */
+                0xFF, 0xFB, 0x00, 0xFF, 0xFD, 0x00, /* WILL/DO BINARY */
+                0xFF, 0xFA, 0x2C, 100, 0xFF, 0xF0 /* Empty SIGNATURE request */
+            };
+            (void)::send(client, reinterpret_cast<const char*>(srv_accept), static_cast<int>(sizeof(srv_accept)), 0);
+
+            /* Wait up to 400ms for client SB 44 config + SIGNATURE reply */
+            auto cfg_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+            const std::vector<uint8_t> sig_prefix = {0xFF, 0xFA, 0x2C, 0x00, 'P', 'e', 'r', 'i'};
+            while (std::chrono::steady_clock::now() < cfg_end) {
+                fd_set rfds{};
+                FD_ZERO(&rfds);
+                FD_SET(client, &rfds);
+                struct timeval tv{0, 10000};
+                if (::select(static_cast<int>(client) + 1, &rfds, nullptr, nullptr, &tv) > 0) {
+                    uint8_t b[1024];
+                    auto n = ::recv(client, reinterpret_cast<char*>(b), sizeof(b), 0);
+                    if (n <= 0) break;
+                    post_do_wire.insert(post_do_wire.end(), b, b + n);
+                    if (find_bytes(post_do_wire, sig_prefix)) {
+                        saw_client_sig_reply.store(true);
+                        break;
+                    }
+                }
+            }
+
+            /* Send FLOWCONTROL-SUSPEND (108), wait 120ms and verify no app marker arrives while suspended */
+            const uint8_t suspend_cmd[] = {0xFF, 0xFA, 0x2C, 108, 0xFF, 0xF0};
+            (void)::send(client, reinterpret_cast<const char*>(suspend_cmd), static_cast<int>(sizeof(suspend_cmd)), 0);
+            suspend_sent.store(true);
+
+            std::vector<uint8_t> during_susp;
+            auto susp_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(140);
+            while (std::chrono::steady_clock::now() < susp_end) {
+                fd_set rfds{};
+                FD_ZERO(&rfds);
+                FD_SET(client, &rfds);
+                struct timeval tv{0, 10000};
+                if (::select(static_cast<int>(client) + 1, &rfds, nullptr, nullptr, &tv) > 0) {
+                    uint8_t b[512];
+                    auto n = ::recv(client, reinterpret_cast<char*>(b), sizeof(b), 0);
+                    if (n <= 0) break;
+                    during_susp.insert(during_susp.end(), b, b + n);
+                }
+            }
+            const std::vector<uint8_t> marker = {'R', 'E', 'S', 'U', 'M', 'E', '_', 'O', 'K'};
+            if (find_bytes(strip_telnet_wire(during_susp), marker)) {
+                saw_data_during_suspend.store(true);
+            }
+
+            /* Now send FLOWCONTROL-RESUME (109) and verify client immediately delivers the held marker */
+            const uint8_t resume_cmd[] = {0xFF, 0xFA, 0x2C, 109, 0xFF, 0xF0};
+            (void)::send(client, reinterpret_cast<const char*>(resume_cmd), static_cast<int>(sizeof(resume_cmd)), 0);
+
+            std::vector<uint8_t> after_res = during_susp;
+            auto res_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+            while (std::chrono::steady_clock::now() < res_end) {
+                fd_set rfds{};
+                FD_ZERO(&rfds);
+                FD_SET(client, &rfds);
+                struct timeval tv{0, 10000};
+                if (::select(static_cast<int>(client) + 1, &rfds, nullptr, nullptr, &tv) > 0) {
+                    uint8_t b[512];
+                    auto n = ::recv(client, reinterpret_cast<char*>(b), sizeof(b), 0);
+                    if (n <= 0) break;
+                    after_res.insert(after_res.end(), b, b + n);
+                    if (find_bytes(strip_telnet_wire(after_res), marker)) {
+                        saw_data_after_resume.store(true);
+                        break;
+                    }
+                }
+            }
+            close_test_socket(client);
+            close_test_socket(listen_fd);
+        });
+
+        std::string uri = "rfc2217:127.0.0.1:" + std::to_string(port) + "@38400,8N1,none";
+        char cfg[1024] = {};
+        size_t len = sizeof(cfg);
+        desc.parse_uri(desc.provider_ctx, uri.c_str(), cfg, &len);
+        PlTransportHandle hn = nullptr;
+        desc.create_instance(desc.provider_ctx, cfg, &hn);
+        int64_t os_err = 0;
+        check(desc.device_vtable->open(hn, 2000, &never_cancelled, nullptr, &os_err) == PL_OK,
+              "negotiation_conformance_open_ok");
+        check(desc.device_vtable->get_state(hn) == 1, "negotiation_state_connected_despite_wont44");
+
+        /* Wait until server has pushed FLOWCONTROL-SUSPEND, then write (must block until RESUME 109!) */
+        for (int i = 0; i < 100 && !suspend_sent.load(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const char* msg = "RESUME_OK";
+        size_t nw = 0;
+        auto w_t0 = std::chrono::steady_clock::now();
+        int32_t wrc = desc.stream_vtable->write(
+            hn, reinterpret_cast<const uint8_t*>(msg), std::strlen(msg), &nw, 1000, &never_cancelled, nullptr, &os_err);
+        auto w_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - w_t0).count();
+        check(wrc == PL_OK && nw == std::strlen(msg) && w_ms >= 60,
+              "flowcontrol_suspend_delayed_write_until_resume",
+              "rc=" + std::to_string(wrc) + " dt_ms=" + std::to_string(w_ms));
+
+        desc.device_vtable->close(hn);
+        desc.destroy_instance(desc.provider_ctx, hn);
+        srv.join();
+
+        check(find_bytes(pre_do_wire, {0xFF, 0xFB, 0x2C}), "initial_burst_sends_WILL_44");
+        check(!find_bytes(pre_do_wire, {0xFF, 0xFD, 0x2C}), "initial_burst_never_sends_DO_44");
+        check(!find_bytes(pre_do_wire, {0xFF, 0xFA, 0x2C}), "initial_burst_sends_zero_SB_44_before_DO_44");
+        check(find_bytes(post_do_wire, {0xFF, 0xFA, 0x2C, 0x01}), "post_do_sends_SET_BAUDRATE_after_DO_44");
+        check(saw_client_sig_reply.load(), "client_answers_server_empty_SIGNATURE_request");
+        check(!saw_data_during_suspend.load(), "zero_app_bytes_sent_while_suspended_108");
+        check(saw_data_after_resume.load(), "app_bytes_delivered_after_resume_109");
+
+        /* (b) Server refuses with IAC DONT 44 -> open() must fail with PL_ERR_PROTOCOL */
+        auto ref_fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in raddr{};
+        raddr.sin_family = AF_INET;
+        raddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        raddr.sin_port = 0;
+        bind(ref_fd, reinterpret_cast<sockaddr*>(&raddr), sizeof(raddr));
+        listen(ref_fd, 1);
+        socklen_t rlen = sizeof(raddr);
+        getsockname(ref_fd, reinterpret_cast<sockaddr*>(&raddr), &rlen);
+        uint16_t rport = ntohs(raddr.sin_port);
+
+        std::thread ref_srv([ref_fd]() {
+            auto c = accept(ref_fd, nullptr, nullptr);
+#if defined(_WIN32)
+            if (c != INVALID_SOCKET) {
+#else
+            if (c >= 0) {
+#endif
+                const uint8_t dont44[] = {0xFF, 0xFE, 0x2C};
+                (void)::send(c, reinterpret_cast<const char*>(dont44), 3, 0);
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                close_test_socket(c);
+            }
+            close_test_socket(ref_fd);
+        });
+        std::string ruri = "rfc2217:127.0.0.1:" + std::to_string(rport);
+        len = sizeof(cfg);
+        desc.parse_uri(desc.provider_ctx, ruri.c_str(), cfg, &len);
+        PlTransportHandle href = nullptr;
+        desc.create_instance(desc.provider_ctx, cfg, &href);
+        int32_t rrc = desc.device_vtable->open(href, 1000, &never_cancelled, nullptr, &os_err);
+        check(rrc == PL_ERR_PROTOCOL, "server_DONT_44_fails_open_with_protocol_error", "rc=" + std::to_string(rrc));
+        desc.destroy_instance(desc.provider_ctx, href);
+        ref_srv.join();
+
+        /* (c) Silent plain TCP listener (no DO 44) -> open() returns PL_OK with get_state() == 2 (Unverified) */
+        auto sil_fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in saddr{};
+        saddr.sin_family = AF_INET;
+        saddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        saddr.sin_port = 0;
+        bind(sil_fd, reinterpret_cast<sockaddr*>(&saddr), sizeof(saddr));
+        listen(sil_fd, 1);
+        socklen_t slen = sizeof(saddr);
+        getsockname(sil_fd, reinterpret_cast<sockaddr*>(&saddr), &slen);
+        uint16_t sport = ntohs(saddr.sin_port);
+
+        std::atomic<bool> stop_sil{false};
+        std::thread sil_srv([sil_fd, &stop_sil]() {
+            auto c = accept(sil_fd, nullptr, nullptr);
+            while (!stop_sil.load()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            close_test_socket(c);
+            close_test_socket(sil_fd);
+        });
+        std::string suri = "rfc2217:127.0.0.1:" + std::to_string(sport);
+        len = sizeof(cfg);
+        desc.parse_uri(desc.provider_ctx, suri.c_str(), cfg, &len);
+        PlTransportHandle hsil = nullptr;
+        desc.create_instance(desc.provider_ctx, cfg, &hsil);
+        check(desc.device_vtable->open(hsil, 1000, &never_cancelled, nullptr, &os_err) == PL_OK,
+              "silent_tcp_peer_opens_unverified");
+        check(desc.device_vtable->get_state(hsil) == 2, "silent_tcp_peer_reports_state_2_unverified");
+        stop_sil.store(true);
+        desc.device_vtable->close(hsil);
+        desc.destroy_instance(desc.provider_ctx, hsil);
+        sil_srv.join();
     }
 
     /* 8. Shutdown provider and unload library cleanly */
