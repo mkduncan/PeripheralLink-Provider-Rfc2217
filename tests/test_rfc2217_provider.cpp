@@ -32,8 +32,10 @@
 #else
   #include <arpa/inet.h>
   #include <dlfcn.h>
+  #include <netdb.h>
   #include <netinet/in.h>
   #include <signal.h>
+  #include <sys/select.h>
   #include <sys/socket.h>
   #include <unistd.h>
 #endif
@@ -768,12 +770,13 @@ int main(int argc, char** argv) {
         desc.destroy_instance(desc.provider_ctx, h);
         srv.join();
 
-        /* Also verify IPv6-only loopback listener via 'localhost' if IPv6 loopback is enabled on host */
-        auto listen6_fd = socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
+        /* Also verify IPv6-only loopback listener via [::1] (and via 'localhost' when host resolves localhost to ::1) */
+        auto run_ipv6_loopback_case = [&](const char* host_token, const char* label_prefix) {
+            auto listen6_fd = socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
 #if defined(_WIN32)
-        if (listen6_fd != INVALID_SOCKET) {
+            if (listen6_fd == INVALID_SOCKET) return;
 #else
-        if (listen6_fd >= 0) {
+            if (listen6_fd < 0) return;
 #endif
             int v6only = 1;
             setsockopt(listen6_fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&v6only), sizeof(v6only));
@@ -787,6 +790,14 @@ int main(int argc, char** argv) {
                 getsockname(listen6_fd, reinterpret_cast<sockaddr*>(&addr6), &alen6);
                 uint16_t port6 = ntohs(addr6.sin6_port);
                 std::thread srv6([&]() {
+                    fd_set rfds{};
+                    FD_ZERO(&rfds);
+                    FD_SET(listen6_fd, &rfds);
+                    struct timeval tv{3, 0};
+                    if (::select(static_cast<int>(listen6_fd) + 1, &rfds, nullptr, nullptr, &tv) <= 0) {
+                        close_test_socket(listen6_fd);
+                        return;
+                    }
                     auto c6 = accept(listen6_fd, nullptr, nullptr);
 #if defined(_WIN32)
                     if (c6 == INVALID_SOCKET) { close_test_socket(listen6_fd); return; }
@@ -800,23 +811,46 @@ int main(int argc, char** argv) {
                     close_test_socket(c6);
                     close_test_socket(listen6_fd);
                 });
-                std::string uri6 = "rfc2217:localhost:" + std::to_string(port6);
+                std::string uri6 = std::string("rfc2217:") + host_token + ":" + std::to_string(port6);
                 size_t len6 = sizeof(cfg);
                 desc.parse_uri(desc.provider_ctx, uri6.c_str(), cfg, &len6);
                 PlTransportHandle h6 = nullptr;
                 desc.create_instance(desc.provider_ctx, cfg, &h6);
+                std::string lbl_conn = std::string(label_prefix) + "_connect_ipv6_listener";
+                std::string lbl_read = std::string(label_prefix) + "_ipv6_read_ok";
+                std::string lbl_close = std::string(label_prefix) + "_ipv6_close";
                 check(desc.device_vtable->open(h6, 2500, &never_cancelled, nullptr, &os_err) == PL_OK,
-                      "audit019_2_localhost_connect_ipv6_listener");
+                      lbl_conn.c_str());
                 uint8_t b6[64] = {};
                 size_t n6 = 0;
                 check(desc.stream_vtable->read(h6, b6, sizeof(b6), &n6, 2000, &never_cancelled, nullptr, &os_err) == PL_OK &&
                       std::string_view(reinterpret_cast<const char*>(b6), n6) == "IPV6_OK",
-                      "audit019_2_ipv6_read_ok");
-                check(desc.device_vtable->close(h6) == PL_OK, "audit019_2_ipv6_close");
+                      lbl_read.c_str());
+                check(desc.device_vtable->close(h6) == PL_OK, lbl_close.c_str());
                 desc.destroy_instance(desc.provider_ctx, h6);
                 srv6.join();
             } else {
                 close_test_socket(listen6_fd);
+            }
+        };
+        run_ipv6_loopback_case("[::1]", "ipv6_literal");
+        {
+            addrinfo hints{};
+            hints.ai_family = AF_UNSPEC;
+            hints.ai_socktype = SOCK_STREAM;
+            addrinfo* res = nullptr;
+            bool localhost_has_v6 = false;
+            if (::getaddrinfo("localhost", "80", &hints, &res) == 0 && res != nullptr) {
+                for (addrinfo* cur = res; cur != nullptr; cur = cur->ai_next) {
+                    if (cur->ai_family == AF_INET6) {
+                        localhost_has_v6 = true;
+                        break;
+                    }
+                }
+                ::freeaddrinfo(res);
+            }
+            if (localhost_has_v6) {
+                run_ipv6_loopback_case("localhost", "localhost_dualstack");
             }
         }
 
