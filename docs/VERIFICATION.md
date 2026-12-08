@@ -1,12 +1,20 @@
 # Verification Ledger — `PeripheralLink-Provider-Rfc2217` (`v0.1.0`)
 
-Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded below from clean, committed trees. Local runs replace cloud CI workflows.
+Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded below from clean, committed trees. On `2026-12-08`, GitHub Actions was re-enabled on `mkduncan/PeripheralLink-Provider-Rfc2217` (`gh api repos/mkduncan/PeripheralLink-Provider-Rfc2217/actions/permissions` -> `"enabled": true`) on standard free GitHub-hosted runners only.
 
 **Host Machine:** Windows 10 Pro x64 (`Intel Core i5-1135G7`, 4C/8T) + WSL2 Ubuntu 26.04 LTS (`Linux 6.18.58.1-microsoft-standard-WSL2 x86_64`). All timings are host-specific and provisional.
 
 ---
 
-## 1. Recorded Clean-Tree Verification Runs (`2026-12-07`, Commit `9a42d27`)
+## 1. Recorded GitHub Actions CI Runs (`2026-12-08`, Standard Free Hosted Runners)
+
+| Run | Branch / Commit | Workflow / Jobs | Toolchain & Runners | Date | Counts (Pass / Fail / Skip) | Fidelity Established | CI Run URL |
+|---|---|---|---|---|---|---|---|
+| **Baseline CI (`ci.yml`)** | `ci/baseline` (`ee70b10`; code identical to published `main` `6bbd5be`, workflow-only trigger/timeout diff) | 4 jobs: Linux GCC `.so` (`25 s`), Windows x64 Modern (`44 s`), Windows x86 32-bit (`45 s`), Windows x64 Static `/MT` (`45 s`) | `ubuntu-24.04` (GCC `13.3.0`), `windows-latest` (MSVC `19.52.37029` x64 & x86) | 2026-12-08 | **4 / 0 / 0 jobs** (`rfc2217_out_of_tree_provider_tests` `1/1` on all 4 jobs) | **V1** (sim) + **V2** (self-tested loopback TCP on Windows x64/x86 & Linux x86_64) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48174952886 |
+
+---
+
+## 2. Recorded Local Clean-Tree Verification Runs (`2026-12-07`, Commit `9a42d27`)
 
 | Run | Commit | Command | Toolchain & Version | Machine / Env | Date | Duration | Counts (Pass / Fail / Skip) | Fidelity Established | Log Path (local, gitignored) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -18,7 +26,7 @@ Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded
 
 ---
 
-## 2. Conformance Defect Reproduction & Revert Proofs (Scratch Worktrees)
+## 3. Conformance Defect Reproduction & Revert Proofs (Scratch Worktrees)
 
 | Commit | Change Verified | Guarding Test | Revert Failure Proof |
 |---|---|---|---|
@@ -27,7 +35,7 @@ Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded
 
 ---
 
-## 3. Blocked & Open Runs (Explicit)
+## 4. Blocked & Open Runs (Explicit)
 
 | Target / Run | Status | Reason Blocked / Open |
 |---|---|---|
