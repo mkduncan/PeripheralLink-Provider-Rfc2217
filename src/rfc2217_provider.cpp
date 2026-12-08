@@ -18,8 +18,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <map>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -121,6 +123,9 @@ int poll_connect_socket(NativeSocket s, int timeout_ms, bool* out_failed) {
 bool is_would_block(int64_t err) {
     return err == WSAEWOULDBLOCK || err == WSAEINPROGRESS;
 }
+int send_socket_nosigpipe(NativeSocket s, const uint8_t* data, size_t len) {
+    return ::send(s, reinterpret_cast<const char*>(data), static_cast<int>(len), 0);
+}
 #else
 using NativeSocket = int;
 constexpr NativeSocket kInvalidSocket = -1;
@@ -154,7 +159,25 @@ int poll_connect_socket(NativeSocket s, int timeout_ms, bool* out_failed) {
 bool is_would_block(int64_t err) {
     return err == EAGAIN || err == EWOULDBLOCK || err == EINPROGRESS;
 }
+ssize_t send_socket_nosigpipe(NativeSocket s, const uint8_t* data, size_t len) {
+#if defined(MSG_NOSIGNAL)
+    return ::send(s, reinterpret_cast<const char*>(data), len, MSG_NOSIGNAL);
+#else
+    return ::send(s, reinterpret_cast<const char*>(data), len, 0);
 #endif
+}
+#endif
+
+#define PL_RFC_ABI_TRY try {
+#define PL_RFC_ABI_CATCH()               \
+    } catch (const std::bad_alloc&) {    \
+        return PL_ERR_RESOURCE_LIMIT;    \
+    } catch (...) {                      \
+        return PL_ERR_INTERNAL;          \
+    }
+#define PL_RFC_ABI_CATCH_VOID()          \
+    } catch (...) {                      \
+    }
 
 /* ============================================================================
  * RFC 2217 & Telnet Protocol Constants (RFC 854, 855, 856, 858, 2217)
@@ -1820,7 +1843,7 @@ struct Rfc2217Instance {
             chunk.clear();
             for (size_t i = 0; i < take; ++i) chunk.push_back(pending_tx_wire[i]);
 
-            auto sent = ::send(sock, reinterpret_cast<const char*>(chunk.data()), static_cast<int>(chunk.size()), 0);
+            auto sent = send_socket_nosigpipe(sock, chunk.data(), chunk.size());
             if (sent < 0) {
                 int64_t err = last_socket_error();
                 if (is_would_block(err)) {
@@ -1892,6 +1915,7 @@ struct Rfc2217Instance {
  *   IPv6 hosts must be bracketed: rfc2217:[2001:db8::10]:2217@115200,8N1,none
  */
 int32_t rfc2217_parse_uri(void*, const char* uri_c, char* out_json_cfg, size_t* inout_len) {
+    PL_RFC_ABI_TRY
     if (!uri_c || !inout_len) return PL_ERR_INVALID_ARG;
     std::string_view uri(uri_c);
     if (uri.empty() || uri.size() > 1024u || contains_control_chars(uri)) {
@@ -2051,9 +2075,11 @@ int32_t rfc2217_parse_uri(void*, const char* uri_c, char* out_json_cfg, size_t* 
     }
 
     return copy_out_string(cfg.to_json(), out_json_cfg, inout_len);
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_validate_config(void* ctx, const char* json_cfg, char* err_buf, size_t err_cap) {
+    PL_RFC_ABI_TRY
     auto* pctx = static_cast<Rfc2217ProviderCtx*>(ctx);
     if (!json_cfg) {
         if (err_buf && err_cap > 0) std::snprintf(err_buf, err_cap, "Null configuration JSON");
@@ -2076,9 +2102,11 @@ int32_t rfc2217_validate_config(void* ctx, const char* json_cfg, char* err_buf, 
         return PL_ERR_SCHEMA_INVALID;
     }
     return PL_OK;
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_create_instance(void* ctx, const char* json_cfg, PlTransportHandle* out_handle) {
+    PL_RFC_ABI_TRY
     if (!ctx || !json_cfg || !out_handle) return PL_ERR_INVALID_ARG;
     *out_handle = nullptr;
 
@@ -2095,14 +2123,18 @@ int32_t rfc2217_create_instance(void* ctx, const char* json_cfg, PlTransportHand
                       inst->cfg.host + ":" + std::to_string(inst->cfg.port);
     *out_handle = static_cast<PlTransportHandle>(inst);
     return PL_OK;
+    PL_RFC_ABI_CATCH()
 }
 
 void rfc2217_destroy_instance(void*, PlTransportHandle handle) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(handle);
     delete inst;
+    PL_RFC_ABI_CATCH_VOID()
 }
 
 int32_t rfc2217_discover(void*, const char*, char* out_devices_json, size_t* inout_len) {
+    PL_RFC_ABI_TRY
     if (!inout_len) return PL_ERR_INVALID_ARG;
     const std::string json =
         "[{"
@@ -2124,9 +2156,11 @@ int32_t rfc2217_discover(void*, const char*, char* out_devices_json, size_t* ino
         "}]"
         "}]";
     return copy_out_string(json, out_devices_json, inout_len);
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_shutdown(void* ctx) {
+    PL_RFC_ABI_TRY
     auto* pctx = static_cast<Rfc2217ProviderCtx*>(ctx);
     if (pctx) {
         pctx->emit_diag(PL_DIAG_INFO, "shutdown", PL_OK, 0, "", "Shutting down RFC 2217 out-of-tree provider");
@@ -2139,6 +2173,7 @@ int32_t rfc2217_shutdown(void* ctx) {
         delete pctx;
     }
     return PL_OK;
+    PL_RFC_ABI_CATCH()
 }
 
 /* ============================================================================
@@ -2149,6 +2184,7 @@ int32_t rfc2217_open(PlTransportHandle h,
                      PlCancelCheckFn cancel_fn,
                      void* cancel_ctx,
                      int64_t* out_os_err) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst) return PL_ERR_INVALID_ARG;
     if (out_os_err) *out_os_err = 0;
@@ -2313,6 +2349,9 @@ int32_t rfc2217_open(PlTransportHandle h,
     int one = 1;
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
     setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&one), sizeof(one));
+#if !defined(_WIN32) && defined(SO_NOSIGPIPE)
+    setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
 
     inst->sock = s;
 
@@ -2338,9 +2377,11 @@ int32_t rfc2217_open(PlTransportHandle h,
                               std::to_string(inst->cfg.port));
     }
     return PL_OK;
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_close(PlTransportHandle h) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst) return PL_ERR_INVALID_ARG;
     std::lock_guard lk(inst->mu);
@@ -2357,9 +2398,11 @@ int32_t rfc2217_close(PlTransportHandle h) {
     inst->faulted = false;
     inst->stream_desynced = false;
     return PL_OK;
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_reset(PlTransportHandle h, uint32_t deadline_ms, int64_t* out_os_err) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst) return PL_ERR_INVALID_ARG;
     if (out_os_err) *out_os_err = 0;
@@ -2380,9 +2423,11 @@ int32_t rfc2217_reset(PlTransportHandle h, uint32_t deadline_ms, int64_t* out_os
     inst->subneg_sent++;
 
     return inst->transmit_wire_locked(wire.data(), wire.size(), deadline_ms, nullptr, nullptr, out_os_err);
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_get_info_json(PlTransportHandle h, char* out_json, size_t* inout_len) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst || !inout_len) return PL_ERR_INVALID_ARG;
     std::lock_guard lk(inst->mu);
@@ -2420,14 +2465,19 @@ int32_t rfc2217_get_info_json(PlTransportHandle h, char* out_json, size_t* inout
         << "}}";
 
     return copy_out_string(oss.str(), out_json, inout_len);
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_get_state(PlTransportHandle h) {
-    auto* inst = static_cast<Rfc2217Instance*>(h);
-    if (!inst) return 0;
-    std::lock_guard lk(inst->mu);
-    if (inst->faulted || inst->stream_desynced) return 3;
-    return inst->opened ? 1 : 0;
+    try {
+        auto* inst = static_cast<Rfc2217Instance*>(h);
+        if (!inst) return 0;
+        std::lock_guard lk(inst->mu);
+        if (inst->faulted || inst->stream_desynced) return 3;
+        return inst->opened ? 1 : 0;
+    } catch (...) {
+        return 3;
+    }
 }
 
 /* ============================================================================
@@ -2441,6 +2491,7 @@ int32_t rfc2217_write(PlTransportHandle h,
                       PlCancelCheckFn cancel_fn,
                       void* cancel_ctx,
                       int64_t* out_os_err) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst || !out_written) return PL_ERR_INVALID_ARG;
     if (len > 0 && !data) return PL_ERR_INVALID_ARG;
@@ -2556,6 +2607,7 @@ int32_t rfc2217_write(PlTransportHandle h,
     inst->pending_tx_wire.clear();
     *out_written = 0;
     return rc;
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_read(PlTransportHandle h,
@@ -2566,6 +2618,7 @@ int32_t rfc2217_read(PlTransportHandle h,
                      PlCancelCheckFn cancel_fn,
                      void* cancel_ctx,
                      int64_t* out_os_err) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst || !out_read) return PL_ERR_INVALID_ARG;
     if (cap > 0 && !buf) return PL_ERR_INVALID_ARG;
@@ -2687,6 +2740,7 @@ int32_t rfc2217_read(PlTransportHandle h,
             return PL_ERR_TIMEOUT;
         }
     }
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_drain(PlTransportHandle h,
@@ -2694,6 +2748,7 @@ int32_t rfc2217_drain(PlTransportHandle h,
                       PlCancelCheckFn cancel_fn,
                       void* cancel_ctx,
                       int64_t* out_os_err) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst) return PL_ERR_INVALID_ARG;
     if (out_os_err) *out_os_err = 0;
@@ -2708,9 +2763,11 @@ int32_t rfc2217_drain(PlTransportHandle h,
         inst->tx_ctrl_queue.clear();
     }
     return inst->flush_pending_tx_socket_locked(deadline_ms, cancel_fn, cancel_ctx, out_os_err);
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_flush(PlTransportHandle h, int64_t* out_os_err) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst) return PL_ERR_INVALID_ARG;
     if (out_os_err) *out_os_err = 0;
@@ -2726,9 +2783,11 @@ int32_t rfc2217_flush(PlTransportHandle h, int64_t* out_os_err) {
     int32_t rc = inst->transmit_wire_locked(wire.data(), wire.size(), 250u, nullptr, nullptr, out_os_err);
     inst->app_rx_buf.clear();
     return rc;
+    PL_RFC_ABI_CATCH()
 }
 
 int32_t rfc2217_available(PlTransportHandle h, size_t* out_bytes) {
+    PL_RFC_ABI_TRY
     auto* inst = static_cast<Rfc2217Instance*>(h);
     if (!inst || !out_bytes) return PL_ERR_INVALID_ARG;
     std::lock_guard lk(inst->mu);
@@ -2741,6 +2800,7 @@ int32_t rfc2217_available(PlTransportHandle h, size_t* out_bytes) {
     }
     *out_bytes = inst->app_rx_buf.size();
     return PL_OK;
+    PL_RFC_ABI_CATCH()
 }
 
 /* ============================================================================
@@ -2773,6 +2833,7 @@ constexpr PlStreamVTableV1 kRfc2217StreamVTable = {
 extern "C" PL_RFC2217_EXPORT int32_t pl_provider_v1_init(
     const PlHostApiV1* host_api,
     PlProviderDescriptorV1* out_desc) {
+    PL_RFC_ABI_TRY
     if (!out_desc) return PL_ERR_INVALID_ARG;
 
     if (host_api) {
@@ -2790,9 +2851,11 @@ extern "C" PL_RFC2217_EXPORT int32_t pl_provider_v1_init(
 
 #if defined(_WIN32)
     WSADATA wsa{};
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
-        pctx->wsa_initialized = true;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        delete pctx;
+        return PL_ERR_IO;
     }
+    pctx->wsa_initialized = true;
 #endif
 
     std::memset(out_desc, 0, sizeof(*out_desc));
@@ -2821,4 +2884,5 @@ extern "C" PL_RFC2217_EXPORT int32_t pl_provider_v1_init(
     pctx->emit_diag(PL_DIAG_INFO, "init", PL_OK, 0, "",
                     "Initialized out-of-tree RFC 2217 provider plugin v0.1.0 (ABI v1)");
     return PL_OK;
+    PL_RFC_ABI_CATCH()
 }

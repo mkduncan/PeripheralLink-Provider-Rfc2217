@@ -15,6 +15,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -31,6 +33,7 @@
   #include <arpa/inet.h>
   #include <dlfcn.h>
   #include <netinet/in.h>
+  #include <signal.h>
   #include <sys/socket.h>
   #include <unistd.h>
 #endif
@@ -58,6 +61,14 @@ std::atomic<int> g_diag_count{0};
 
 void test_emit_diag(void*, int32_t, const char*, const char*, int32_t, int64_t, uint64_t, const char*, const char*) {
     g_diag_count.fetch_add(1);
+}
+
+int32_t throwing_schema_validator_oom(void*, const char*, const char*, char*, size_t) {
+    throw std::bad_alloc();
+}
+
+int32_t throwing_schema_validator_runtime(void*, const char*, const char*, char*, size_t) {
+    throw std::runtime_error("simulated host exception");
 }
 
 bool always_cancelled(void*) { return true; }
@@ -834,6 +845,109 @@ int main(int argc, char** argv) {
               "audit024_open_zero_ms_does_not_expand_to_3000ms",
               "rc=" + std::to_string(orc) + " dt_ms=" + std::to_string(odt_ms));
         desc.destroy_instance(desc.provider_ctx, hc);
+    }
+
+    /* 7e. Peer reset during active write never raises uncaught SIGPIPE on POSIX and reports disconnect cleanly */
+    {
+#if !defined(_WIN32)
+        /* Explicitly preserve default SIGPIPE termination so missing MSG_NOSIGNAL/SO_NOSIGPIPE fails loudly */
+        ::signal(SIGPIPE, SIG_DFL);
+#endif
+        bool all_clean_disconnect = true;
+        for (int round = 0; round < 12; ++round) {
+            auto listen_fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            sockaddr_in addr{};
+            addr.sin_family = AF_INET;
+            addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            addr.sin_port = 0;
+            if (bind(listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+                listen(listen_fd, 1) != 0) {
+                close_test_socket(listen_fd);
+                all_clean_disconnect = false;
+                break;
+            }
+            socklen_t alen = sizeof(addr);
+            getsockname(listen_fd, reinterpret_cast<sockaddr*>(&addr), &alen);
+            uint16_t port = ntohs(addr.sin_port);
+
+            std::thread srv([listen_fd]() {
+                auto client = accept(listen_fd, nullptr, nullptr);
+#if defined(_WIN32)
+                if (client != INVALID_SOCKET) {
+#else
+                if (client >= 0) {
+#endif
+                    /* Read a tiny prefix then drop the peer with immediate TCP RST via SO_LINGER */
+                    char tmp[16];
+                    (void)::recv(client, tmp, sizeof(tmp), 0);
+                    struct linger lg{};
+                    lg.l_onoff = 1;
+                    lg.l_linger = 0;
+                    setsockopt(client, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&lg), sizeof(lg));
+                    close_test_socket(client);
+                }
+                close_test_socket(listen_fd);
+            });
+
+            std::string uri = "rfc2217:127.0.0.1:" + std::to_string(port);
+            char cfg[1024] = {};
+            size_t len = sizeof(cfg);
+            desc.parse_uri(desc.provider_ctx, uri.c_str(), cfg, &len);
+            PlTransportHandle hr = nullptr;
+            desc.create_instance(desc.provider_ctx, cfg, &hr);
+            int64_t os_err = 0;
+            int32_t orc = desc.device_vtable->open(hr, 2000, &never_cancelled, nullptr, &os_err);
+            bool saw_disconnect = (orc == PL_ERR_DISCONNECTED || orc == PL_ERR_IO);
+            if (orc == PL_OK) {
+                std::vector<uint8_t> burst(65536, static_cast<uint8_t>('R'));
+                for (int w = 0; w < 32; ++w) {
+                    size_t nw = 0;
+                    int32_t wrc = desc.stream_vtable->write(
+                        hr, burst.data(), burst.size(), &nw, 200, &never_cancelled, nullptr, &os_err);
+                    if (wrc == PL_ERR_DISCONNECTED || wrc == PL_ERR_IO) {
+                        saw_disconnect = true;
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+            }
+            desc.device_vtable->close(hr);
+            desc.destroy_instance(desc.provider_ctx, hr);
+            srv.join();
+            if (!saw_disconnect) {
+                all_clean_disconnect = false;
+                break;
+            }
+        }
+        check(all_clean_disconnect, "peer_reset_during_write_safe_no_sigpipe");
+    }
+
+    /* 7f. C ABI exception firewall converts C++ exceptions to error codes instead of crossing C ABI */
+    {
+        PlHostApiV1 host_oom{};
+        host_oom.struct_size = sizeof(PlHostApiV1);
+        host_oom.abi_version = PL_EXTENSION_ABI_VERSION;
+        host_oom.validate_json_schema = &throwing_schema_validator_oom;
+        PlProviderDescriptorV1 desc_oom{};
+        check(init_fn(&host_oom, &desc_oom) == PL_OK, "exception_firewall_init_oom_provider");
+        char err_buf[128] = {};
+        int32_t oom_rc = desc_oom.validate_config(
+            desc_oom.provider_ctx, "{\"host\":\"127.0.0.1\"}", err_buf, sizeof(err_buf));
+        check(oom_rc == PL_ERR_RESOURCE_LIMIT, "exception_firewall_catches_bad_alloc",
+              "rc=" + std::to_string(oom_rc));
+        desc_oom.shutdown(desc_oom.provider_ctx);
+
+        PlHostApiV1 host_rt{};
+        host_rt.struct_size = sizeof(PlHostApiV1);
+        host_rt.abi_version = PL_EXTENSION_ABI_VERSION;
+        host_rt.validate_json_schema = &throwing_schema_validator_runtime;
+        PlProviderDescriptorV1 desc_rt{};
+        check(init_fn(&host_rt, &desc_rt) == PL_OK, "exception_firewall_init_runtime_provider");
+        int32_t rt_rc = desc_rt.validate_config(
+            desc_rt.provider_ctx, "{\"host\":\"127.0.0.1\"}", err_buf, sizeof(err_buf));
+        check(rt_rc == PL_ERR_INTERNAL, "exception_firewall_catches_std_exception",
+              "rc=" + std::to_string(rt_rc));
+        desc_rt.shutdown(desc_rt.provider_ctx);
     }
 
     /* 8. Shutdown provider and unload library cleanly */
