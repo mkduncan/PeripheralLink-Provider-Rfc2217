@@ -17,12 +17,12 @@ Demonstrates PeripheralLink's **Zero Core Privilege** extension architecture: a 
 | `uri_schemes` | `rfc2217`, `sim-rfc2217` |
 | `capabilities` | `device`, `stream` |
 | Entry Symbol | `pl_provider_v1_init` (Extension ABI v1) |
-| Platforms Tested | Windows `x64` (MSVC `19.51`, Clang `23` ASan+UBSan, OpenJDK `21` JNI), Linux `x86_64` (GCC `15.2` `.so`) — see [`docs/VERIFICATION.md`](docs/VERIFICATION.md) (32-bit `x86`, `macOS`, `ARM64`, and GitHub Actions CI workflows have not been run) |
-| Achieved Fidelity | **`V1`** (in-process simulated RFC 2217 endpoint) and **`V2`** (real OS loopback TCP against the provider's own local test server) |
+| Platforms Tested | Windows `x64` & `x86` (MSVC `19.52` Modern + Win7 Static `/MT` `6.01`, local Clang `23` ASan+UBSan, OpenJDK `21` JNI), Linux `x86_64` (GCC `13.3`/`15.2` `.so` + `ser2net 4.6.0` V3 interop, Clang ASan+UBSan + 25,000-run `libFuzzer` smoke), macOS 15 `arm64` (AppleClang `.dylib`) — see [`docs/VERIFICATION.md`](docs/VERIFICATION.md) |
+| Achieved Fidelity | **`V1`** (in-process simulated RFC 2217 endpoint), **`V2`** (OS loopback TCP), and **`V3`** (third-party upstream `ser2net 4.6.0` over Linux kernel PTY in CI) |
 
 > **Honest Interoperability & Limitations Notice:**
-> - **Self-tested interoperability only:** All live TCP tests run against this repository's own loopback test server. Interoperability against independent third-party RFC 2217 servers (such as `ser2net` or physical network serial servers, `V3`/`V5`) has **not** yet been tested and is not claimed.
-> - **Known protocol/runtime caveats:** POSIX `SIGPIPE` protection, Telnet/RFC 2217 negotiation conformance, server flow-control commands 108/109, and C ABI exception firewalls are implemented and recorded in [`docs/VERIFICATION.md`](docs/VERIFICATION.md). Bounded name resolution, full-duplex concurrency, third-party server interop, and a wire-parser fuzz target remain open; see [`docs/extension-proof.md`](docs/extension-proof.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+> - **Verified Interoperability:** Tested in CI against both this repository's loopback test server (`V2`) and upstream **`ser2net 4.6.0`** over a Linux kernel PTY (`V3`, `27/27` interop assertions including `COM-PORT-OPTION` negotiation and literal `0xFF` binary transparency). Physical hardware serial servers (`V5`) remain untested.
+> - **Known protocol/runtime caveats:** POSIX `SIGPIPE` protection, Telnet/RFC 2217 negotiation conformance, server flow-control commands 108/109, C ABI exception firewalls, `PL_LEGACY_TARGET` PE subsystem `6.01` builds, a differential Clang `libFuzzer` wire/JSON/URI parser harness (25,000-run CI smoke), and `ser2net 4.6.0` V3 interop are implemented and recorded in [`docs/VERIFICATION.md`](docs/VERIFICATION.md). Bounded name resolution, full-duplex concurrency, physical `V5` serial server tests, and multi-hour fuzz campaigns remain open; see [`docs/extension-proof.md`](docs/extension-proof.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 ## URI Grammar
 
@@ -55,8 +55,8 @@ ctest --test-dir build/msvc-x64 --output-on-failure
 ```
 
 - Out-of-tree extension proof record: [`docs/extension-proof.md`](docs/extension-proof.md)
-- Recorded local test runs: [`docs/VERIFICATION.md`](docs/VERIFICATION.md)
+- Recorded CI and local test runs: [`docs/VERIFICATION.md`](docs/VERIFICATION.md)
 
 ## Authorship Disclosure
 
-Designed and maintained by Michael Duncan (`mkduncan`) with AI engineering assistance for C++ implementation, wire test fixtures, and documentation. All verification claims are backed strictly by reproducible local runs recorded in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+Designed and maintained by Michael Duncan (`mkduncan`) with AI engineering assistance for C++ implementation, wire test fixtures, and documentation. All verification claims are backed strictly by reproducible CI and local runs recorded in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).

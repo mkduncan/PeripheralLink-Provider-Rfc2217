@@ -48,8 +48,8 @@ This provider builds completely out of tree in its own independent CMake project
 
 ## 4. Verification Scope & Interoperability Honesty
 
-- All live test runs, exact commit SHAs, toolchains, pass/fail counts, and fidelity levels are recorded in [`docs/VERIFICATION.md`](VERIFICATION.md).
-- **Important interoperability scope note:** All current RFC 2217 wire and loopback TCP tests verify the provider against its **own** local loopback test server and in-process simulator (`V1` and `V2` loopback). Interoperability against independent third-party RFC 2217 servers (such as `ser2net` or physical serial device servers, `V3`/`V5`) has **not** yet been run and is explicitly tracked as open/blocked until tested against an external RFC 2217 implementation.
+- All CI and local test runs, exact commit SHAs, toolchains, pass/fail counts, and fidelity levels are recorded in [`docs/VERIFICATION.md`](VERIFICATION.md).
+- **Interoperability scope:** In addition to in-process simulation (`V1`) and loopback test-server verification (`V2`), Linux CI verifies third-party RFC 2217 interoperability against upstream **`ser2net 4.6.0`** backed by a real Linux kernel PTY (`V3`, `tests/test_ser2net_interop.py`, covering `COM-PORT-OPTION` negotiation, ASCII PLDL round-trips, and literal `0xFF` Telnet `IAC` binary transparency). Physical hardware serial servers (`V5`) remain untested.
 
 ---
 
