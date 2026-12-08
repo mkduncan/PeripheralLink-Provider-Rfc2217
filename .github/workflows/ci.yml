@@ -1,0 +1,61 @@
+name: PeripheralLink-Provider-Rfc2217 CI (Out-of-Tree ABI v1)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-msvc:
+    name: Windows ${{ matrix.arch }} (${{ matrix.label }})
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            label: Modern
+            extra: ""
+          - arch: x86
+            label: Modern 32-bit
+            extra: ""
+          - arch: x64
+            label: Legacy Win7 Static /MT
+            extra: "-DPL_LEGACY_TARGET=win7 -DPL_STATIC_RUNTIME=ON"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          path: PeripheralLink
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build & Run 90-Assertion Standalone Suite
+        shell: pwsh
+        run: |
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }} -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ matrix.extra }}
+          cmake --build PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }}
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build/${{ matrix.arch }} --output-on-failure
+
+  linux-gcc:
+    name: Linux GCC (.so ABI v1)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          path: PeripheralLink
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: |
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build PeripheralLink-Provider-Rfc2217/build/linux
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build/linux --output-on-failure
