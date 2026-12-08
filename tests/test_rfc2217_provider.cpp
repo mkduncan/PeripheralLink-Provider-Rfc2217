@@ -734,21 +734,29 @@ int main(int argc, char** argv) {
         check(desc.device_vtable->open(h, 2000, &never_cancelled, nullptr, &os_err) == PL_OK,
               "audit019_1_backpressure_open");
 
-        /* Saturate loopback TCP send buffer completely while server is paused */
+        /* Saturate loopback TCP send buffer completely while server is paused.
+         * Require two consecutive timeouts so in-flight Linux loopback ACK window updates settle. */
         std::vector<uint8_t> fill_chunk(65536, static_cast<uint8_t>('M'));
         std::vector<uint8_t> expected_app;
         bool saturated = false;
+        int consecutive_timeouts = 0;
         for (int iter = 0; iter < 512; ++iter) {
             size_t written = 0;
             int32_t wrc = desc.stream_vtable->write(
-                h, fill_chunk.data(), fill_chunk.size(), &written, 15, &never_cancelled, nullptr, &os_err);
+                h, fill_chunk.data(), fill_chunk.size(), &written, 25, &never_cancelled, nullptr, &os_err);
             if (wrc == PL_OK) {
+                consecutive_timeouts = 0;
                 expected_app.insert(expected_app.end(), fill_chunk.begin(),
                                     fill_chunk.begin() + static_cast<ptrdiff_t>(written));
             } else if (wrc == PL_ERR_TIMEOUT) {
-                check(written == 0, "audit019_1_timeout_reports_zero_written");
-                saturated = true;
-                break;
+                if (consecutive_timeouts == 0) {
+                    check(written == 0, "audit019_1_timeout_reports_zero_written");
+                }
+                if (++consecutive_timeouts >= 2) {
+                    saturated = true;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(15));
             } else {
                 break;
             }
