@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "siblings": [
+    {
+      "repo": "mkduncan/PeripheralLink",
+      "path": "PeripheralLink",
+      "tag": "v0.1.0",
+      "sha": "55fc16856713c13b64bd31da43d8e7c88f7f9fee"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Out-of-Tree Provider Extension Proof (`PeripheralLink-Provider-Rfc2217`)
 
-**Provider:** `PeripheralLink-Provider-Rfc2217` (`io.github.mkduncan.peripherallink.ext.rfc2217`, v0.1.0)  
+**Provider:** `PeripheralLink-Provider-Rfc2217` (`io.github.mkduncan.peripherallink.ext.rfc2217`, v0.1.1)  
 **License:** MIT License (`LICENSE`, Copyright (c) 2026 Michael Duncan)  
 **Transport Kind:** `rfc2217` (RFC 2217 Telnet Com Port Control Option `0x2C`)  
 **URI Schemes:** `rfc2217`, `sim-rfc2217`  
@@ -24,7 +24,7 @@ This provider builds completely out of tree in its own independent CMake project
 
 | File | Role |
 |---|---|
-| `CMakeLists.txt` | Independent CMake build (C11/C++23, `SHARED` plugin + standalone test target + optional Clang libFuzzer target + `PL_LEGACY_TARGET` OS profiles) |
+| `CMakeLists.txt` | Independent CMake build (C11/C++23, `SHARED` plugin + standalone test target + optional Clang libFuzzer target + `PL_LEGACY_TARGET` profiles: `OFF`, `win7`, `winvista`, `winxp`, `linux-legacy`, `macos-legacy`) |
 | `src/rfc2217_provider.cpp` | RFC 2217 wire engine, bounded JSON config parser/schema, URI parser, Winsock2 `select()` / POSIX `poll()` TCP transport, in-process V1 RFC 2217 + PLDL simulated server, Extension ABI v1 vtables |
 | `tests/test_rfc2217_provider.cpp` | Standalone dynamic-load ABI, wire framing, binary transparency, cancellation, and real loopback TCP test suite |
 | `README.md` | Provider overview, URI grammar, implemented vs. known limitations, build and test instructions |

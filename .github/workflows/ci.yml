@@ -17,7 +17,7 @@ permissions:
 jobs:
   windows-msvc:
     name: Windows ${{ matrix.arch }} (${{ matrix.label }})
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 20
     strategy:
       matrix:
@@ -29,7 +29,7 @@ jobs:
             label: Modern 32-bit
             extra: ""
           - arch: x64
-            label: Legacy Win7 Static /MT
+            label: Targeted for Win7 PE 6.01 Static /MT
             extra: "-DPL_LEGACY_TARGET=win7 -DPL_STATIC_RUNTIME=ON"
             check_win7_subsystem: true
     steps:
@@ -94,9 +94,11 @@ jobs:
             PeripheralLink-Provider-Rfc2217/build/linux/pl_provider_rfc2217.so
 
   linux-clang-fuzz:
-    name: Linux Clang (ASan/UBSan + libFuzzer Wire Parser)
+    name: Linux Clang (ASan + Fatal UBSan + 60s Wire Fuzz)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,22 +107,22 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/PeripheralLink
           path: PeripheralLink
-      - name: Install Ninja & Clang
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
-      - name: Build & Test with ASan + UBSan
+      - name: Install Ninja, Clang 19 & GCC 14 libstdc++
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-19 g++-14
+      - name: Build & Test with ASan + Fatal UBSan
         run: |
           cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/clang-asan -G Ninja \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DPL_RFC2217_ENABLE_ASAN=ON -DPL_RFC2217_ENABLE_UBSAN=ON
           cmake --build PeripheralLink-Provider-Rfc2217/build/clang-asan -j 4
           ctest --test-dir PeripheralLink-Provider-Rfc2217/build/clang-asan --output-on-failure
-      - name: Build & Run Bounded libFuzzer Smoke Campaign
+      - name: Build & Run 60s libFuzzer Wire Campaign
         run: |
           cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/clang-fuzz -G Ninja \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DPL_RFC2217_BUILD_TESTS=OFF -DPL_RFC2217_BUILD_FUZZ=ON
           cmake --build PeripheralLink-Provider-Rfc2217/build/clang-fuzz --target fuzz_rfc2217_wire -j 4
-          ./PeripheralLink-Provider-Rfc2217/build/clang-fuzz/fuzz_rfc2217_wire -runs=25000 -max_total_time=20
+          ./PeripheralLink-Provider-Rfc2217/build/clang-fuzz/fuzz_rfc2217_wire -max_total_time=60 -print_final_stats=1
 
   macos-clang:
     name: macOS Clang (.dylib ABI v1)

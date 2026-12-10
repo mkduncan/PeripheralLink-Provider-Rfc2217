@@ -1702,7 +1702,7 @@ struct Rfc2217Instance {
                     server_signature.assign(reinterpret_cast<const char*>(arg), arg_len);
                 } else {
                     /* RFC 2217 SIGNATURE request from server: answer with client signature */
-                    const char* client_sig = "PeripheralLink-RFC2217-0.1.0";
+                    const char* client_sig = "PeripheralLink-RFC2217-0.1.1";
                     rfc2217::append_com_port_subneg(
                         tx_ctrl_queue,
                         rfc2217::kCmdSignature,
@@ -3067,7 +3067,7 @@ extern "C" PL_RFC2217_EXPORT int32_t pl_provider_v1_init(
     out_desc->provider_id             = "io.github.mkduncan.peripherallink.ext.rfc2217";
     out_desc->transport_kind          = "rfc2217";
     out_desc->display_name            = "RFC 2217 Remote Serial over Telnet (Com Port Control)";
-    out_desc->version                 = "0.1.0";
+    out_desc->version                 = "0.1.1";
     out_desc->uri_schemes             = kRfc2217UriSchemes;
     out_desc->capabilities            = kRfc2217Capabilities;
     out_desc->config_schema_json      = kRfc2217ConfigSchema;
@@ -3085,7 +3085,7 @@ extern "C" PL_RFC2217_EXPORT int32_t pl_provider_v1_init(
     out_desc->stream_vtable           = &kRfc2217StreamVTable;
 
     pctx->emit_diag(PL_DIAG_INFO, "init", PL_OK, 0, "",
-                    "Initialized out-of-tree RFC 2217 provider plugin v0.1.0 (ABI v1)");
+                    "Initialized out-of-tree RFC 2217 provider plugin v0.1.1 (ABI v1)");
     return PL_OK;
     PL_RFC_ABI_CATCH()
 }
