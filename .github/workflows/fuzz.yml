@@ -1,0 +1,49 @@
+name: PeripheralLink-Provider-Rfc2217 Weekly Fuzz (10m Fatal ASan + UBSan)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '57 4 * * 0'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  weekly-fuzz-rfc2217:
+    name: Weekly libFuzzer (10m, Fatal ASan + UBSan, Wire/Config)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          path: PeripheralLink
+      - name: Install Ninja, Clang 19 & GCC 14 libstdc++
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-19 g++-14
+      - name: Configure & Build Fuzz Target
+        run: |
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/clang-fuzz -G Ninja \
+            -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DPL_RFC2217_BUILD_TESTS=OFF -DPL_RFC2217_BUILD_FUZZ=ON
+          cmake --build PeripheralLink-Provider-Rfc2217/build/clang-fuzz --target fuzz_rfc2217_wire --parallel 4
+      - name: Run 10-Minute Differential Wire/Config Fuzz Campaign
+        run: |
+          mkdir -p fuzz-artifacts
+          ./PeripheralLink-Provider-Rfc2217/build/clang-fuzz/fuzz_rfc2217_wire -artifact_prefix=fuzz-artifacts/ -max_total_time=600 -print_final_stats=1
+      - name: Upload Crash Artifacts on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfc2217-fuzz-crashes
+          path: fuzz-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

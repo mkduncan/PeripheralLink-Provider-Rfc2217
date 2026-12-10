@@ -1111,6 +1111,7 @@ int main(int argc, char** argv) {
         std::atomic<bool> saw_data_during_suspend{false};
         std::atomic<bool> saw_data_after_resume{false};
         std::atomic<bool> suspend_sent{false};
+        std::atomic<bool> write_starting{false};
 
         std::thread srv([&]() {
             auto client = accept(listen_fd, nullptr, nullptr);
@@ -1163,13 +1164,17 @@ int main(int argc, char** argv) {
                 }
             }
 
-            /* Send FLOWCONTROL-SUSPEND (108), wait 120ms and verify no app marker arrives while suspended */
+            /* Send FLOWCONTROL-SUSPEND (108), wait for client write() to begin, then hold 120ms and verify no app marker arrives while suspended */
             const uint8_t suspend_cmd[] = {0xFF, 0xFA, 0x2C, 108, 0xFF, 0xF0};
             (void)::send(client, reinterpret_cast<const char*>(suspend_cmd), static_cast<int>(sizeof(suspend_cmd)), 0);
             suspend_sent.store(true);
 
+            auto start_wait_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+            while (!write_starting.load() && std::chrono::steady_clock::now() < start_wait_end) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
             std::vector<uint8_t> during_susp;
-            auto susp_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(140);
+            auto susp_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(120);
             while (std::chrono::steady_clock::now() < susp_end) {
                 fd_set rfds{};
                 FD_ZERO(&rfds);
@@ -1231,6 +1236,7 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         const char* msg = "RESUME_OK";
         size_t nw = 0;
+        write_starting.store(true);
         auto w_t0 = std::chrono::steady_clock::now();
         int32_t wrc = desc.stream_vtable->write(
             hn, reinterpret_cast<const uint8_t*>(msg), std::strlen(msg), &nw, 1000, &never_cancelled, nullptr, &os_err);

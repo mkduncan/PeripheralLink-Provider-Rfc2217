@@ -1,0 +1,233 @@
+name: PeripheralLink-Provider-Rfc2217 Release Packaging
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  resolve-siblings:
+    name: Resolve Pinned Siblings & Verify CI Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      sdk_tag: ${{ steps.lock.outputs.sdk_tag }}
+      sdk_sha: ${{ steps.lock.outputs.sdk_sha }}
+      ci_url: ${{ steps.gate.outputs.ci_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read siblings.lock
+        id: lock
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          with open("siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          sdk = sibs["mkduncan/PeripheralLink"]
+          print(f"sdk_tag={sdk['tag']}")
+          print(f"sdk_sha={sdk['sha']}")
+          PY
+      - name: Verify Exact-Commit Green CI Gate
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CI_URL=$(gh run list -R "${{ github.repository }}" --workflow ci.yml --commit "${{ github.sha }}" --status completed --json conclusion,url --jq '[.[] | select(.conclusion=="success")][0].url // empty')
+          if [ -z "$CI_URL" ]; then
+            echo "::error::Release gate blocked: no green ci.yml run found for commit ${{ github.sha }}"
+            exit 1
+          fi
+          echo "ci_url=${CI_URL}" >> "$GITHUB_OUTPUT"
+          echo "Verified green CI run: ${CI_URL}"
+
+  build:
+    name: Build & Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    needs: resolve-siblings
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: windows-x64
+            runner: windows-2025
+          - platform: macos-arm64
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ needs.resolve-siblings.outputs.sdk_sha }}
+          path: PeripheralLink
+      - name: Verify Pinned PeripheralLink Checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL=$(git -C PeripheralLink rev-parse HEAD)
+          if [ "$ACTUAL" != "${{ needs.resolve-siblings.outputs.sdk_sha }}" ]; then
+            echo "::error::Expected PeripheralLink SHA ${{ needs.resolve-siblings.outputs.sdk_sha }}, got $ACTUAL"
+            exit 1
+          fi
+      - name: Install Ninja & ser2net (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Build, Test, Capture Dependencies & Archive (Unix)
+        if: runner.os != 'Windows'
+        env:
+          TAG: ${{ github.ref_name }}
+          PLAT: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build PeripheralLink-Provider-Rfc2217/build --parallel 4
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build --output-on-failure
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+              PeripheralLink-Provider-Rfc2217/build/test_rfc2217_provider \
+              PeripheralLink-Provider-Rfc2217/build/pl_provider_rfc2217.so
+          fi
+          cmake --install PeripheralLink-Provider-Rfc2217/build --prefix stage
+          mkdir -p stage/docs out meta
+          cp PeripheralLink-Provider-Rfc2217/LICENSE PeripheralLink-Provider-Rfc2217/CHANGELOG.md PeripheralLink-Provider-Rfc2217/siblings.lock stage/
+          cp PeripheralLink-Provider-Rfc2217/docs/extension-proof.md stage/docs/
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          plat = os.environ["PLAT"]
+          if sys.platform.startswith("linux"):
+              lib = "PeripheralLink-Provider-Rfc2217/build/pl_provider_rfc2217.so"
+              out = subprocess.check_output(["ldd", lib], text=True)
+              deps = sorted({line.strip().split(" => ")[0] for line in out.splitlines() if " => " in line or ".so" in line})
+              tool = "ldd"
+          else:
+              lib = "PeripheralLink-Provider-Rfc2217/build/pl_provider_rfc2217.dylib"
+              out = subprocess.check_output(["otool", "-L", lib], text=True)
+              deps = sorted({line.strip().split(" (")[0] for line in out.splitlines()[1:] if line.strip()})
+              tool = "otool -L"
+          with open(f"meta/deps-{plat}.json", "w", encoding="utf-8") as f:
+              json.dump({"platform": plat, "tool": tool, "dependencies": deps}, f, indent=2)
+          PY
+          tar -czf "out/peripherallink-provider-rfc2217-${TAG}-${PLAT}.tar.gz" -C stage .
+      - name: Build, Test, Capture Dependencies & Archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          PLAT: ${{ matrix.platform }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build PeripheralLink-Provider-Rfc2217/build --parallel 4
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build --output-on-failure
+          cmake --install PeripheralLink-Provider-Rfc2217/build --prefix stage
+          New-Item -ItemType Directory -Force -Path stage/docs, out, meta | Out-Null
+          Copy-Item PeripheralLink-Provider-Rfc2217/LICENSE, PeripheralLink-Provider-Rfc2217/CHANGELOG.md, PeripheralLink-Provider-Rfc2217/siblings.lock stage/
+          Copy-Item PeripheralLink-Provider-Rfc2217/docs/extension-proof.md stage/docs/
+          $depOut = dumpbin /DEPENDENTS PeripheralLink-Provider-Rfc2217/build/pl_provider_rfc2217.dll | Out-String
+          $dlls = @($depOut -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[A-Za-z0-9_.\-]+\.dll$' } | Sort-Object -Unique)
+          @{ platform = $env:PLAT; tool = "dumpbin /DEPENDENTS"; dependencies = $dlls } | ConvertTo-Json | Set-Content -Path "meta/deps-$($env:PLAT).json" -Encoding UTF8
+          Compress-Archive -Path stage\* -DestinationPath "out/peripherallink-provider-rfc2217-$($env:TAG)-$($env:PLAT).zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rfc2217-pkg-${{ matrix.platform }}
+          path: |
+            out/
+            meta/
+          retention-days: 14
+
+  publish-release:
+    name: Generate SBOM, Attest & Publish Pre-Release
+    runs-on: ubuntu-24.04
+    needs: [resolve-siblings, build]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rfc2217-pkg-*
+          path: staged-dl
+          merge-multiple: true
+      - name: Generate Build-Derived SBOM, NOTICE.txt & SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          mkdir -p dist meta
+          find staged-dl -maxdepth 2 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -exec mv {} dist/ \;
+          find staged-dl -maxdepth 2 -type f -name 'deps-*.json' -exec mv {} meta/ \;
+          python3 scripts/generate_sbom.py \
+            --repo-root . \
+            --dist-dir dist \
+            --deps-dir meta \
+            --tag "${{ github.ref_name }}" \
+            --commit "${{ github.sha }}" \
+            --ci-run-url "${{ needs.resolve-siblings.outputs.ci_url }}"
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+      - name: Attest Build Provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/*'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rfc2217-release-bundle
+          path: dist/
+          retention-days: 14
+      - name: Publish GitHub Pre-Release (on Version Tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_URL: ${{ needs.resolve-siblings.outputs.ci_url }}
+          SDK_TAG: ${{ needs.resolve-siblings.outputs.sdk_tag }}
+          SDK_SHA: ${{ needs.resolve-siblings.outputs.sdk_sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          tag = os.environ["GITHUB_REF_NAME"]
+          sha = os.environ["GITHUB_SHA"]
+          ci_url = os.environ["CI_URL"]
+          sdk_tag = os.environ["SDK_TAG"]
+          sdk_sha = os.environ["SDK_SHA"]
+          notes = (
+              f"## PeripheralLink-Provider-Rfc2217 `{tag}` (Pre-1.0 Engineering Preview)\n\n"
+              "Out-of-tree RFC 2217 (`0x2C`) remote serial transport provider built solely against `pl/extension_abi.h` (Extension ABI v1) with zero core SDK edits.\n\n"
+              "### Verified Release Gate\n"
+              f"- **CI Run (exact commit `{sha}`):** {ci_url}\n"
+              f"- **Pinned SDK ABI Header Checkout (`siblings.lock`):** `mkduncan/PeripheralLink` `{sdk_tag}` (`{sdk_sha}`, frozen ABI v1 header `include/pl/extension_abi.h`)\n"
+              "- **Included Binaries:** `linux-x64` (`.so`), `windows-x64` (`.dll`), and `macos-arm64` (`.dylib`) shared plugin archives.\n"
+              "- **Integrity & Provenance:** Build-derived CycloneDX 1.5 SBOM (`sbom-provider-rfc2217.cdx.json` with `ldd`/`otool`/`dumpbin` dependency capture), `SHA256SUMS.txt`, `NOTICE.txt`, and SLSA build-provenance attestations.\n"
+              "- **License:** MIT License (`Copyright (c) 2026 Michael Duncan`).\n"
+          )
+          with open("/tmp/release-notes.md", "w", encoding="utf-8") as f:
+              f.write(notes)
+          PY
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            -R "${{ github.repository }}" \
+            --prerelease \
+            --verify-tag \
+            --title "PeripheralLink-Provider-Rfc2217 ${GITHUB_REF_NAME} (Pre-1.0 Preview)" \
+            --notes-file /tmp/release-notes.md

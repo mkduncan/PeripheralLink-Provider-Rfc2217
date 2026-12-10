@@ -1,12 +1,12 @@
-# PeripheralLink-Provider-Rfc2217 (`v0.1.0`)
+# PeripheralLink-Provider-Rfc2217 (`v0.1.1`)
 
-> **Status:** Pre-1.0 preview (`v0.1.0`). **License:** [MIT License](LICENSE) (`SPDX: MIT`, Copyright (c) 2026 Michael Duncan).
+> **Status:** Pre-1.0 preview (`v0.1.1`). **License:** [MIT License](LICENSE) (`SPDX: MIT`, Copyright (c) 2026 Michael Duncan).
 
 Out-of-tree **RFC 2217 (Telnet Com Port Control Option, Option `0x2C`)** remote serial transport provider plugin for [`PeripheralLink`](https://github.com/mkduncan/PeripheralLink).
 
 ## What Problem This Solves
 
-Demonstrates PeripheralLink's **Zero Core Privilege** extension architecture: a standalone shared library (`pl_provider_rfc2217.dll` / `libpl_provider_rfc2217.so`) built completely out of tree against **only** the public C ABI header `pl/extension_abi.h` (exporting strictly `pl_provider_v1_init`), dynamically loadable into `pl-cli`, `pl-studio`, and Java 8+ JNI with **zero core SDK edits**.
+Demonstrates PeripheralLink's **Zero Core Privilege** extension architecture: a standalone shared library (`pl_provider_rfc2217.dll` / `libpl_provider_rfc2217.so`) built completely out of tree against **only** the public C ABI header `pl/extension_abi.h` (exporting strictly `pl_provider_v1_init`), dynamically loadable into `pl-cli`, `pl-studio`, and the Java 8 bytecode JNI binding with **zero core SDK edits**.
 
 ## Implemented Scope, Platforms & Achieved Fidelity
 
@@ -17,12 +17,12 @@ Demonstrates PeripheralLink's **Zero Core Privilege** extension architecture: a 
 | `uri_schemes` | `rfc2217`, `sim-rfc2217` |
 | `capabilities` | `device`, `stream` |
 | Entry Symbol | `pl_provider_v1_init` (Extension ABI v1) |
-| Platforms Tested | Windows `x64` & `x86` (MSVC `19.52` Modern + Win7 Static `/MT` `6.01`, local Clang `23` ASan+UBSan, OpenJDK `21` JNI), Linux `x86_64` (GCC `13.3`/`15.2` `.so` + `ser2net 4.6.0` V3 interop, Clang ASan+UBSan + 25,000-run `libFuzzer` smoke), macOS 15 `arm64` (AppleClang `.dylib`) — see [`docs/VERIFICATION.md`](docs/VERIFICATION.md) |
+| Platforms Tested | Windows `x64` & `x86` (MSVC `19.52` Modern + Windows 7-targeted PE `6.01` static `/MT` build, never run on Windows 7; local Clang `23` ASan+UBSan; OpenJDK `21` x64 JNI with `--release 8` bytecode), Linux `x86_64` (GCC `13.3`/`15.2` `.so` + `ser2net 4.6.0` V3 interop; Clang 19 ASan+fatal UBSan + 60s push / 10m weekly `libFuzzer`), macOS 15 `arm64` (AppleClang `.dylib`) — see [`docs/VERIFICATION.md`](docs/VERIFICATION.md) |
 | Achieved Fidelity | **`V1`** (in-process simulated RFC 2217 endpoint), **`V2`** (OS loopback TCP), and **`V3`** (third-party upstream `ser2net 4.6.0` over Linux kernel PTY in CI) |
 
 > **Honest Interoperability & Limitations Notice:**
 > - **Verified Interoperability:** Tested in CI against both this repository's loopback test server (`V2`) and upstream **`ser2net 4.6.0`** over a Linux kernel PTY (`V3`, `27/27` interop assertions including `COM-PORT-OPTION` negotiation and literal `0xFF` binary transparency). Physical hardware serial servers (`V5`) remain untested.
-> - **Known protocol/runtime caveats:** POSIX `SIGPIPE` protection, Telnet/RFC 2217 negotiation conformance, server flow-control commands 108/109, C ABI exception firewalls, `PL_LEGACY_TARGET` PE subsystem `6.01` builds, a differential Clang `libFuzzer` wire/JSON/URI parser harness (25,000-run CI smoke), and `ser2net 4.6.0` V3 interop are implemented and recorded in [`docs/VERIFICATION.md`](docs/VERIFICATION.md). Bounded name resolution, full-duplex concurrency, physical `V5` serial server tests, and multi-hour fuzz campaigns remain open; see [`docs/extension-proof.md`](docs/extension-proof.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+> - **Known protocol/runtime caveats:** POSIX `SIGPIPE` protection, Telnet/RFC 2217 negotiation conformance, server flow-control commands 108/109, C ABI exception firewalls, `PL_LEGACY_TARGET` builds targeting Windows 7 PE subsystem `6.01` with `/MT` (never run on Windows 7), a differential Clang `libFuzzer` wire/JSON/URI parser harness (fatal UBSan, 60s on push, 10m weekly), and `ser2net 4.6.0` V3 interop are implemented and recorded in [`docs/VERIFICATION.md`](docs/VERIFICATION.md). Bounded name resolution, full-duplex concurrency, physical `V5` serial server tests, and live Windows 7 execution remain open; see [`docs/extension-proof.md`](docs/extension-proof.md) and [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
 
 ## URI Grammar
 
