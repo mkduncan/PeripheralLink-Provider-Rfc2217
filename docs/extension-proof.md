@@ -24,7 +24,7 @@ This provider builds completely out of tree in its own independent CMake project
 
 | File | Role |
 |---|---|
-| `CMakeLists.txt` | Independent CMake build (C11/C++23, `SHARED` plugin + standalone test target + optional Clang libFuzzer target + `PL_LEGACY_TARGET` profiles: `OFF`, `win7`, `winvista`, `winxp`, `linux-legacy`, `macos-legacy`) |
+| `CMakeLists.txt` | Independent CMake build (C11/C++23, `SHARED` plugin + standalone test target + optional Clang libFuzzer target + `PL_LEGACY_TARGET` profiles: `OFF`, `win7`, `winvista`, `winxp`, `linux-legacy`, `macos-legacy` applying `-mmacosx-version-min=11.0` verified via `otool -l` in CI) |
 | `src/rfc2217_provider.cpp` | RFC 2217 wire engine, bounded JSON config parser/schema, URI parser, Winsock2 `select()` / POSIX `poll()` TCP transport, in-process V1 RFC 2217 + PLDL simulated server, Extension ABI v1 vtables |
 | `tests/test_rfc2217_provider.cpp` | Standalone dynamic-load ABI, wire framing, binary transparency, cancellation, and real loopback TCP test suite |
 | `README.md` | Provider overview, URI grammar, implemented vs. known limitations, build and test instructions |

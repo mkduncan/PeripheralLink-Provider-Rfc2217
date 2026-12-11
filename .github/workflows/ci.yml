@@ -143,3 +143,13 @@ jobs:
           cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/macos -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build PeripheralLink-Provider-Rfc2217/build/macos -j 4
           ctest --test-dir PeripheralLink-Provider-Rfc2217/build/macos --output-on-failure
+      - name: Build, Test & Verify macOS Legacy Target (PL_LEGACY_TARGET=macos-legacy, minos 11.0)
+        run: |
+          set -euo pipefail
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/macos-legacy -G Ninja -DCMAKE_BUILD_TYPE=Release -DPL_LEGACY_TARGET=macos-legacy
+          cmake --build PeripheralLink-Provider-Rfc2217/build/macos-legacy -j 4
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build/macos-legacy --output-on-failure
+          for bin in PeripheralLink-Provider-Rfc2217/build/macos-legacy/pl_provider_rfc2217.dylib PeripheralLink-Provider-Rfc2217/build/macos-legacy/test_rfc2217_provider; do
+            otool -l "$bin" | grep -A4 'LC_BUILD_VERSION' | grep -q 'minos 11\.0' || { echo "Expected minos 11.0 in $bin"; otool -l "$bin" | grep -A5 'LC_BUILD_VERSION'; exit 1; }
+            echo "Verified macOS deployment target minos 11.0 on $bin"
+          done
