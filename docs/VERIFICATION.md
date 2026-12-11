@@ -2,7 +2,7 @@
 
 Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded below from clean, committed trees using standard free GitHub-hosted runners and local host verification.
 
-**Sibling Pin (`siblings.lock`):** Pins `mkduncan/PeripheralLink` at `v0.1.0` (`55fc16856713c13b64bd31da43d8e7c88f7f9fee`) for release builds because `PeripheralLink-Provider-Rfc2217` releases ahead of `PeripheralLink` `v0.1.1` in dependency order and consumes only the frozen Extension ABI v1 header `include/pl/extension_abi.h`.
+**Sibling Pin (`siblings.lock`):** Pins `mkduncan/PeripheralLink` at `v0.1.2` (`b99aebe34f218b383e4aabeab73cbaffe0fcde60`; previously `v0.1.0` `55fc16856713c13b64bd31da43d8e7c88f7f9fee` during the `v0.1.1` release) for release builds and consumes only the frozen Extension ABI v1 header `include/pl/extension_abi.h`.
 
 **Host Machine:** Windows 10 Pro x64 (`Intel Core i5-1135G7`, 4C/8T) + WSL2 Ubuntu 26.04 LTS (`Linux 6.18.58.1-microsoft-standard-WSL2 x86_64`). All timings are host-specific and provisional.
 
@@ -18,6 +18,17 @@ Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded
 | **v0.1.1 10m Weekly Fuzz (`fuzz.yml`)** | `main` (`d9c111d`, `workflow_dispatch`) | 1 job: Linux Clang ASan + Fatal UBSan 10-minute `fuzz_rfc2217_wire` campaign | `ubuntu-24.04` (Clang 19) | 2026-12-10 | **1 / 0 / 0 jobs** (`6,198,297` runs in `601 s`, `0` crashes/ASan/UBSan findings) | **Fuzzing (10m Fatal ASan + UBSan)** | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48480566450 |
 | **v0.1.1 Release-Gate Main CI (`ci.yml`)** | `main` (`c1b81ff`) | 6 jobs: Win2025 x64/x86 Modern & Win7 PE `6.01` Static `/MT`, Linux GCC `.so` + `ser2net` V3, Linux Clang ASan + Fatal UBSan + 60s `fuzz_rfc2217_wire`, macOS 15 arm64 `.dylib` | `windows-2025`, `ubuntu-24.04`, `macos-15` | 2026-12-10 | **6 / 0 / 0 jobs** | **V1 / V2 / V3** (`ser2net` PTY) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48488664266 |
 | **v0.1.1 Release Packaging (`release.yml`)** | `tag v0.1.1` (`c1b81ff`) | 5 jobs: Resolve Pinned Siblings (`PeripheralLink` `v0.1.0` `55fc168`) & CI Gate, `linux-x64` (`ser2net` verified), `macos-arm64` & `windows-x64` packages, CycloneDX SBOM, `SHA256SUMS.txt` + SLSA attestation, publish pre-release | `ubuntu-24.04`, `macos-15`, `windows-2025` | 2026-12-10 | **5 / 0 / 0 jobs** (`prerelease=True`, 6 assets verified vs `SHA256SUMS.txt`, SLSA attested) | **Release (`v0.1.1`)** | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48490321846 |
+
+### Verified Release Asset Digests (`v0.1.1`)
+
+| Asset | SHA-256 (`SHA256SUMS.txt` & GitHub Release Digest) |
+|---|---|
+| `NOTICE.txt` | `af1858084fee4c5004e8455f6d300cafe55d421b5e318c7af14b5850dd7ca777` |
+| `peripherallink-provider-rfc2217-v0.1.1-linux-x64.tar.gz` | `4b73de40433e419cb167f536b94be7ac01b8583bed413d890ac5cee2c3541e54` |
+| `peripherallink-provider-rfc2217-v0.1.1-macos-arm64.tar.gz` | `433358d32e398534845c25040a01cf3902fb85929148f8249109f8570ab4bcd0` |
+| `peripherallink-provider-rfc2217-v0.1.1-windows-x64.zip` | `0aabd3d34123f71653372da04587f635176b22a70a9fc3587377d76f7585951b` |
+| `sbom-provider-rfc2217.cdx.json` | `da0b9ec4dbc3405c888d25de7c9be6d0d17003c7aeb580324054d3e936b02835` |
+| `SHA256SUMS.txt` *(GitHub asset digest)* | `61dfa34112ccf9e1cdc57cf99c66c8791527ccb16750a3c6e6362f01e404161f` |
 
 ---
 
