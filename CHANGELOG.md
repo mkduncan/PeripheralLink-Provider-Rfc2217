@@ -2,6 +2,11 @@
 
 All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Updated `.github/workflows/fuzz.yml`, `README.md`, and `docs/VERIFICATION.md` to describe `fuzz.yml` as scheduled (`workflow_dispatch` on `48480566450` until a `schedule` event fires), and added the `main` (`57833c4`) CI run `48730694231` to `docs/VERIFICATION.md`.
+
 ## [0.1.1] - 2026-12-10
 
 Pre-1.0 hardening, fatal UBSan, sustained CI fuzzing, and workflow-built pre-release packaging.

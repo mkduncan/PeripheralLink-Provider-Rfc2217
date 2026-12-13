@@ -1,4 +1,4 @@
-name: PeripheralLink-Provider-Rfc2217 Weekly Fuzz (10m Fatal ASan + UBSan)
+name: PeripheralLink-Provider-Rfc2217 Scheduled Fuzz (10m Fatal ASan + UBSan)
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   weekly-fuzz-rfc2217:
-    name: Weekly libFuzzer (10m, Fatal ASan + UBSan, Wire/Config)
+    name: Scheduled libFuzzer (10m, Fatal ASan + UBSan, Wire/Config)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
