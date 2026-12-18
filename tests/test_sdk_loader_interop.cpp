@@ -44,6 +44,8 @@ bool vec_contains(const std::vector<std::string>& v, std::string_view needle) {
 } // namespace
 
 int main(int argc, char** argv) {
+    std::cout << std::unitbuf;
+    std::cerr << std::unitbuf;
     if (argc < 4 || std::string_view(argv[2]) != "--interop-uri") {
         std::cerr << "Usage: test_sdk_loader_interop <plugin.so> --interop-uri <rfc2217:...>\n";
         return 2;

@@ -121,7 +121,7 @@ jobs:
           echo "Pinned PeripheralLink: $got"
           test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
       - name: Install Build & ser2net Interop Tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat gdb
       - name: Build & Run Standalone RFC 2217 Test Suite
         run: |
           cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -285,14 +285,14 @@ jobs:
             test "$got" = "$exp"
           done
       - name: Install Build & ser2net Tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat gdb
       - name: Build Pinned SDK Loader (libperipherallink + pl-cli)
         run: |
           set -euo pipefail
           cmake -S PeripheralLink -B build-sdk -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DPL_BUILD_GUI=OFF -DPL_BUILD_MCP=OFF -DPL_BUILD_JAVA=OFF -DPL_BUILD_TESTS=OFF -DPL_BUILD_CLI=ON
           cmake --build build-sdk --target peripherallink pl-cli --parallel 4
-          g++ -std=c++23 -O2 -Wall -Wextra -Werror \
+          g++ -std=c++23 -O2 -g -DNDEBUG -Wall -Wextra -Werror \
             -IPeripheralLink/include -IPeripheralLink-Contract/include \
             PeripheralLink-Provider-Rfc2217/tests/test_sdk_loader_interop.cpp \
             build-sdk/libperipherallink.a \
@@ -309,9 +309,17 @@ jobs:
             build-plugin-v012/test_rfc2217_provider \
             build-plugin-v012/pl_provider_rfc2217.so | tee /tmp/interop-v012-direct.log
           grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-v012-direct.log
-          python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+          set +e
+          python3 -u PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
             build-sdk/test_sdk_loader_interop \
-            build-plugin-v012/pl_provider_rfc2217.so | tee /tmp/interop-v012-sdkloader.log
+            build-plugin-v012/pl_provider_rfc2217.so 2>&1 | tee /tmp/interop-v012-sdkloader.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "=== test_sdk_loader_interop failed (rc=$rc); reproducing with gdb ==="
+            gdb -batch -ex run -ex "bt 30" --args build-sdk/test_sdk_loader_interop "$PWD/build-plugin-v012/pl_provider_rfc2217.so" --interop-uri rfc2217:127.0.0.1:1@115200,8N1,none || true
+            exit "$rc"
+          fi
           grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-v012-sdkloader.log
           ./build-sdk/pl-cli --plugin "$PWD/build-plugin-v012/pl_provider_rfc2217.so" --json list | grep -q "rfc2217"
           echo "CONFIG_A_V012_HEADERS_SDK_LOADER_OK"
@@ -326,9 +334,17 @@ jobs:
             build-plugin-pinned/test_rfc2217_provider \
             build-plugin-pinned/pl_provider_rfc2217.so | tee /tmp/interop-pinned-direct.log
           grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-pinned-direct.log
-          python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+          set +e
+          python3 -u PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
             build-sdk/test_sdk_loader_interop \
-            build-plugin-pinned/pl_provider_rfc2217.so | tee /tmp/interop-pinned-sdkloader.log
+            build-plugin-pinned/pl_provider_rfc2217.so 2>&1 | tee /tmp/interop-pinned-sdkloader.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "=== test_sdk_loader_interop failed (rc=$rc); reproducing with gdb ==="
+            gdb -batch -ex run -ex "bt 30" --args build-sdk/test_sdk_loader_interop "$PWD/build-plugin-pinned/pl_provider_rfc2217.so" --interop-uri rfc2217:127.0.0.1:1@115200,8N1,none || true
+            exit "$rc"
+          fi
           grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-pinned-sdkloader.log
           ./build-sdk/pl-cli --plugin "$PWD/build-plugin-pinned/pl_provider_rfc2217.so" --json list | grep -q "rfc2217"
           echo "CONFIG_B_PINNED_HEADERS_SDK_LOADER_OK"
