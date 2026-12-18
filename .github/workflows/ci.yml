@@ -36,10 +36,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: PeripheralLink-Provider-Rfc2217
+      - name: Read Pinned SDK SHA (siblings.lock)
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+          "$PY" - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json
+          with open("PeripheralLink-Provider-Rfc2217/siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          print(f"sdk_sha={sibs['mkduncan/PeripheralLink']['sha']}")
+          PY
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_sha }}
           path: PeripheralLink
+      - name: Verify Pinned SDK SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$(git -C PeripheralLink rev-parse HEAD)"
+          echo "Pinned PeripheralLink: $got"
+          test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
@@ -76,10 +96,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: PeripheralLink-Provider-Rfc2217
+      - name: Read Pinned SDK SHA (siblings.lock)
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+          "$PY" - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json
+          with open("PeripheralLink-Provider-Rfc2217/siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          print(f"sdk_sha={sibs['mkduncan/PeripheralLink']['sha']}")
+          PY
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_sha }}
           path: PeripheralLink
+      - name: Verify Pinned SDK SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$(git -C PeripheralLink rev-parse HEAD)"
+          echo "Pinned PeripheralLink: $got"
+          test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
       - name: Install Build & ser2net Interop Tools
         run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat
       - name: Build & Run Standalone RFC 2217 Test Suite
@@ -103,10 +143,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: PeripheralLink-Provider-Rfc2217
+      - name: Read Pinned SDK SHA (siblings.lock)
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+          "$PY" - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json
+          with open("PeripheralLink-Provider-Rfc2217/siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          print(f"sdk_sha={sibs['mkduncan/PeripheralLink']['sha']}")
+          PY
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_sha }}
           path: PeripheralLink
+      - name: Verify Pinned SDK SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$(git -C PeripheralLink rev-parse HEAD)"
+          echo "Pinned PeripheralLink: $got"
+          test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
       - name: Install Ninja, Clang 19 & GCC 14 libstdc++
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang-19 g++-14
       - name: Build & Test with ASan + Fatal UBSan
@@ -132,10 +192,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: PeripheralLink-Provider-Rfc2217
+      - name: Read Pinned SDK SHA (siblings.lock)
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+          "$PY" - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json
+          with open("PeripheralLink-Provider-Rfc2217/siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          print(f"sdk_sha={sibs['mkduncan/PeripheralLink']['sha']}")
+          PY
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_sha }}
           path: PeripheralLink
+      - name: Verify Pinned SDK SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$(git -C PeripheralLink rev-parse HEAD)"
+          echo "Pinned PeripheralLink: $got"
+          test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
       - name: Install Ninja
         run: brew install ninja
       - name: Build & Run Standalone RFC 2217 Test Suite

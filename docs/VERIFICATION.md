@@ -2,7 +2,7 @@
 
 Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded below from clean, committed trees using standard free GitHub-hosted runners and local host verification.
 
-**Sibling Pin (`siblings.lock`):** Pins `mkduncan/PeripheralLink` at `v0.1.2` (`b99aebe34f218b383e4aabeab73cbaffe0fcde60`; previously `v0.1.0` `55fc16856713c13b64bd31da43d8e7c88f7f9fee` during the `v0.1.1` release) for release builds and consumes only the frozen Extension ABI v1 header `include/pl/extension_abi.h`.
+**Sibling Pin (`siblings.lock`):** Pins `mkduncan/PeripheralLink` at `v0.1.2` (`b99aebe34f218b383e4aabeab73cbaffe0fcde60`; previously `v0.1.0` `55fc16856713c13b64bd31da43d8e7c88f7f9fee` during the `v0.1.1` release) across all workflows (`ci.yml`, `fuzz.yml`, `release.yml`, printing and verifying `git rev-parse HEAD` before building) and consumes only `include/pl/extension_abi.h`.
 
 **Host Machine:** Windows 10 Pro x64 (`Intel Core i5-1135G7`, 4C/8T) + WSL2 Ubuntu 26.04 LTS (`Linux 6.18.58.1-microsoft-standard-WSL2 x86_64`). All timings are host-specific and provisional.
 
@@ -21,6 +21,7 @@ Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded
 | **`main` CI (`ci.yml`, `57833c4`, PR #4 Merge)** | `main` (`57833c4`) | 6 jobs: Win2025 x64/x86 Modern & Win7 PE `6.01` Static `/MT` (never run on Win7), Linux GCC `.so` + `ser2net` V3, Linux Clang ASan+Fatal UBSan + 60s `fuzz_rfc2217_wire`, macOS arm64/x64 | `windows-2025`, `ubuntu-24.04`, `macos-15` | 2026-12-11 | **6 / 0 / 0 jobs** (`1/1` CTest across all jobs, `ser2net` V3 interop, 60s ASan+fatal UBSan fuzz) | **V1 / V2 / V3** (`ser2net` PTY) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48730694231 |
 | **`main` CI (`ci.yml`, `72acb51`, PR #5 Merge)** | `main` (`72acb51`) | 6 jobs: Win2025 x64/x86 Modern & Win7 PE `6.01` Static `/MT` (never run on Win7), Linux GCC `.so` + `ser2net` V3, Linux Clang ASan+Fatal UBSan + 60s `fuzz_rfc2217_wire`, macOS 15 arm64 `.dylib` | `windows-2025`, `ubuntu-24.04`, `macos-15` | 2026-12-13 | **6 / 0 / 0 jobs** | **V1 / V2 / V3** (`ser2net` PTY) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/49089514430 |
 | **Scheduled Fuzz (`fuzz.yml`, `schedule`)** | `main` (`72acb51`, `schedule`) | 1 job: Linux Clang ASan + Fatal UBSan 10-minute `fuzz_rfc2217_wire` campaign (first `schedule`-event run) | `ubuntu-24.04` | 2026-12-13 | **1 / 0 / 0 jobs** (`6,392,601` runs in `601 s`, `0` crashes/ASan/UBSan findings) | **Fuzzing (10m Fatal ASan + UBSan)** | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/49154976622 |
+| **`main` CI (`ci.yml`, `0a0003b`)** | `main` (`0a0003b`) | 6 jobs: Win2025 x64/x86 Modern & Win7 PE `6.01` Static `/MT`, Linux GCC `.so` + `ser2net` V3, Linux Clang ASan+Fatal UBSan + 60s `fuzz_rfc2217_wire`, macOS 15 arm64 `.dylib` (incl. `minos 11.0`) | `windows-2025`, `ubuntu-24.04`, `macos-15` | 2026-12-18 | **6 / 0 / 0 jobs** | **V1 / V2 / V3** (`ser2net` PTY) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/50217025525 |
 
 ### Verified Release Asset Digests (`v0.1.1`)
 
