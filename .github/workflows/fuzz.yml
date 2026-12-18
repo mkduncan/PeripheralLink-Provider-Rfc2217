@@ -23,10 +23,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: PeripheralLink-Provider-Rfc2217
+      - name: Read Pinned SDK SHA (siblings.lock)
+        id: lock
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json
+          with open("PeripheralLink-Provider-Rfc2217/siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          print(f"sdk_sha={sibs['mkduncan/PeripheralLink']['sha']}")
+          PY
       - uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_sha }}
           path: PeripheralLink
+      - name: Verify Pinned SDK SHA
+        run: |
+          set -euo pipefail
+          got="$(git -C PeripheralLink rev-parse HEAD)"
+          echo "Pinned PeripheralLink: $got"
+          test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
       - name: Install Ninja, Clang 19 & GCC 14 libstdc++
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang-19 g++-14
       - name: Configure & Build Fuzz Target

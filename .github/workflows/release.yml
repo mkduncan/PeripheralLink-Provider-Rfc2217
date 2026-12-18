@@ -83,6 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           ACTUAL=$(git -C PeripheralLink rev-parse HEAD)
+          echo "Pinned PeripheralLink: $ACTUAL"
           if [ "$ACTUAL" != "${{ needs.resolve-siblings.outputs.sdk_sha }}" ]; then
             echo "::error::Expected PeripheralLink SHA ${{ needs.resolve-siblings.outputs.sdk_sha }}, got $ACTUAL"
             exit 1
