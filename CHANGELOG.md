@@ -5,7 +5,10 @@ All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this 
 ## [Unreleased]
 
 ### Changed
-- Updated `.github/workflows/fuzz.yml`, `README.md`, and `docs/VERIFICATION.md` to describe `fuzz.yml` as scheduled (`workflow_dispatch` on `48480566450` until a `schedule` event fires), and added the `main` (`57833c4`) CI run `48730694231` to `docs/VERIFICATION.md`.
+- Moved `siblings.lock` SDK pin from `v0.1.2` (`b99aebe`) to `v0.2.0` (`4646cd1`) and pinned `PeripheralLink-Contract` `v0.1.1` (`8bb7423`) for SDK-loader CI testing.
+- Added `tests/test_sdk_loader_interop.cpp` and the `sdk-loader-abi-interop` CI job loading the real `pl_provider_rfc2217.so` through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verifying `27/27` `ser2net` interop in both configurations (built against `v0.1.2` ABI v1 headers via v2-to-v1 fallback, and built against the pinned SDK headers), plus `pl-cli --plugin` registration and a non-27/27 gate self-test.
+- Hardened `.github/workflows/release.yml` (latest non-PR CI gate, dated `CHANGELOG.md` check, `ldd` load-address stripping, `scripts/check_release_notes.py --online` on dry-run and tag).
+- Recorded PR #6 (`0a0003b`, `50217025525`), PR #7 (`a47719b` `50264946564`, `d30bd71` `50267435320`), and branch dispositions (`work/record-fuzz-and-main-runs`, `work/pin-siblings`) in `docs/VERIFICATION.md`, and cleared the stale `schedule`-cron note (first scheduled fuzz run `49154976622` succeeded on 2026-12-13).
 
 ## [0.1.1] - 2026-12-10
 

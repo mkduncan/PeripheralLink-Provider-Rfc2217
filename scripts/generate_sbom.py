@@ -78,7 +78,7 @@ def main() -> int:
                 for dep in d.get("dependencies", []):
                     components.append({
                         "type": "operating-system",
-                        "name": dep,
+                        "name": dep.split(" (")[0].strip(),
                         "properties": [
                             {"name": "peripherallink:platform", "value": plat},
                             {"name": "peripherallink:discovery_tool", "value": d.get("tool", "")},
@@ -117,7 +117,7 @@ def main() -> int:
     notice_path = os.path.join(dist, "NOTICE.txt")
     with open(notice_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(
-            f"PeripheralLink-Provider-Rfc2217 ({args.tag}) — License & Build Notice\n"
+            f"PeripheralLink-Provider-Rfc2217 ({args.tag}) -- License & Build Notice\n"
             "=====================================================================\n\n"
             "License: MIT License (SPDX: MIT), Copyright (c) 2026 Michael Duncan.\n"
             f"Commit:  {args.commit}\n"

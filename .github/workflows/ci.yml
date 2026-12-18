@@ -1,4 +1,4 @@
-name: PeripheralLink-Provider-Rfc2217 CI (Out-of-Tree ABI v1)
+name: PeripheralLink-Provider-Rfc2217 CI (Out-of-Tree ABI v1/v2)
 
 on:
   workflow_dispatch:
@@ -233,3 +233,109 @@ jobs:
             otool -l "$bin" | grep -A4 'LC_BUILD_VERSION' | grep -q 'minos 11\.0' || { echo "Expected minos 11.0 in $bin"; otool -l "$bin" | grep -A5 'LC_BUILD_VERSION'; exit 1; }
             echo "Verified macOS deployment target minos 11.0 on $bin"
           done
+
+  sdk-loader-abi-interop:
+    name: Linux SDK Loader + ser2net 27/27 Interop (v0.1.2 & pinned headers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - name: Self-Test Release Notes Gate
+        run: python3 PeripheralLink-Provider-Rfc2217/scripts/check_release_notes.py --self-test
+      - name: Read Pinned Sibling SHAs (siblings.lock)
+        id: lock
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json
+          with open("PeripheralLink-Provider-Rfc2217/siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          print(f"sdk_tag={sibs['mkduncan/PeripheralLink']['tag']}")
+          print(f"sdk_sha={sibs['mkduncan/PeripheralLink']['sha']}")
+          print(f"contract_sha={sibs['mkduncan/PeripheralLink-Contract']['sha']}")
+          print("sdk_v012_sha=b99aebe34f218b383e4aabeab73cbaffe0fcde60")
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_sha }}
+          path: PeripheralLink
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_v012_sha }}
+          path: PeripheralLink-v012
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink-Contract
+          ref: ${{ steps.lock.outputs.contract_sha }}
+          path: PeripheralLink-Contract
+      - name: Verify Exact Pinned SHAs
+        run: |
+          set -euo pipefail
+          for pair in \
+            "PeripheralLink:${{ steps.lock.outputs.sdk_sha }}" \
+            "PeripheralLink-v012:${{ steps.lock.outputs.sdk_v012_sha }}" \
+            "PeripheralLink-Contract:${{ steps.lock.outputs.contract_sha }}"; do
+            d="${pair%%:*}"; exp="${pair#*:}"
+            got="$(git -C "$d" rev-parse HEAD)"
+            echo "Pinned $d: $got"
+            test "$got" = "$exp"
+          done
+      - name: Install Build & ser2net Tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat
+      - name: Build Pinned SDK Loader (libperipherallink + pl-cli)
+        run: |
+          set -euo pipefail
+          cmake -S PeripheralLink -B build-sdk -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPL_BUILD_GUI=OFF -DPL_BUILD_MCP=OFF -DPL_BUILD_JAVA=OFF -DPL_BUILD_TESTS=OFF -DPL_BUILD_CLI=ON
+          cmake --build build-sdk --target peripherallink pl-cli --parallel 4
+          g++ -std=c++23 -O2 -Wall -Wextra -Werror \
+            -IPeripheralLink/include -IPeripheralLink-Contract/include \
+            PeripheralLink-Provider-Rfc2217/tests/test_sdk_loader_interop.cpp \
+            build-sdk/libperipherallink.a \
+            build-sdk/contract_pkg/libperipherallink_contract.a \
+            -lpthread -ldl -o build-sdk/test_sdk_loader_interop
+      - name: Config A -- Build Plugin Against v0.1.2 Headers & Load via Pinned SDK Loader (ser2net 27/27)
+        run: |
+          set -euo pipefail
+          cmake -S PeripheralLink-Provider-Rfc2217 -B build-plugin-v012 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPL_SDK_INCLUDE_DIR="$PWD/PeripheralLink-v012/include"
+          cmake --build build-plugin-v012 --parallel 4
+          ctest --test-dir build-plugin-v012 --output-on-failure
+          python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+            build-plugin-v012/test_rfc2217_provider \
+            build-plugin-v012/pl_provider_rfc2217.so | tee /tmp/interop-v012-direct.log
+          grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-v012-direct.log
+          python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+            build-sdk/test_sdk_loader_interop \
+            build-plugin-v012/pl_provider_rfc2217.so | tee /tmp/interop-v012-sdkloader.log
+          grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-v012-sdkloader.log
+          ./build-sdk/pl-cli --plugin "$PWD/build-plugin-v012/pl_provider_rfc2217.so" --json list | grep -q "rfc2217"
+          echo "CONFIG_A_V012_HEADERS_SDK_LOADER_OK"
+      - name: Config B -- Build Plugin Against Pinned SDK Headers & Load via Pinned SDK Loader (ser2net 27/27)
+        run: |
+          set -euo pipefail
+          cmake -S PeripheralLink-Provider-Rfc2217 -B build-plugin-pinned -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPL_SDK_INCLUDE_DIR="$PWD/PeripheralLink/include"
+          cmake --build build-plugin-pinned --parallel 4
+          ctest --test-dir build-plugin-pinned --output-on-failure
+          python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+            build-plugin-pinned/test_rfc2217_provider \
+            build-plugin-pinned/pl_provider_rfc2217.so | tee /tmp/interop-pinned-direct.log
+          grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-pinned-direct.log
+          python3 PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
+            build-sdk/test_sdk_loader_interop \
+            build-plugin-pinned/pl_provider_rfc2217.so | tee /tmp/interop-pinned-sdkloader.log
+          grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-pinned-sdkloader.log
+          ./build-sdk/pl-cli --plugin "$PWD/build-plugin-pinned/pl_provider_rfc2217.so" --json list | grep -q "rfc2217"
+          echo "CONFIG_B_PINNED_HEADERS_SDK_LOADER_OK"
+      - name: Gate Self-Test (Reject Non-27/27 Summary)
+        run: |
+          set -euo pipefail
+          if printf "Interop Summary: 26 passed, 1 failed.\n" | grep -q "Interop Summary: 27 passed, 0 failed."; then
+            echo "::error::Expected 26/27 summary to fail gate"; exit 1
+          fi
+          echo "INTEROP_GATE_SELF_TEST_OK"

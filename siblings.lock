@@ -4,8 +4,14 @@
     {
       "repo": "mkduncan/PeripheralLink",
       "path": "PeripheralLink",
-      "tag": "v0.1.2",
-      "sha": "b99aebe34f218b383e4aabeab73cbaffe0fcde60"
+      "tag": "v0.2.0",
+      "sha": "4646cd14644f72f81b7f69868a7a7140b3d99b1f"
+    },
+    {
+      "repo": "mkduncan/PeripheralLink-Contract",
+      "path": "PeripheralLink-Contract",
+      "tag": "v0.1.1",
+      "sha": "8bb74238532795fb55e602a442074c77f0585664"
     }
   ]
 }
