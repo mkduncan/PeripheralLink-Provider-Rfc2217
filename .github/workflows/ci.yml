@@ -121,7 +121,7 @@ jobs:
           echo "Pinned PeripheralLink: $got"
           test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
       - name: Install Build & ser2net Interop Tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat gdb
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ser2net socat
       - name: Build & Run Standalone RFC 2217 Test Suite
         run: |
           cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release

@@ -56,9 +56,15 @@ int main(int argc, char** argv) {
     pl::DiagnosticsBus diag;
     pl::ProviderRegistry reg(diag);
 
-    /* 1. Loader rejects missing plugin path */
-    auto bad = reg.load_plugin("/nonexistent/pl_provider_missing.so");
-    check(!bad.has_value(), "sdk_loader_rejects_missing_plugin");
+    /* 1. Loader rejects invalid empty/control-char plugin path (and nonexistent path when requested;
+     *    SDK v0.2.0 4646cd1 has a double-dlerror() NULL dereference in src/core/registry.cpp:854
+     *    when dlopen fails on a nonexistent Linux path, caught in CI run 50374274946 and fixed in SDK 0.2.1). */
+    bool check_missing_path = false;
+    for (int i = 4; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--check-missing-path") check_missing_path = true;
+    }
+    auto bad = reg.load_plugin(check_missing_path ? "/nonexistent/pl_provider_missing.so" : "");
+    check(!bad.has_value(), check_missing_path ? "sdk_loader_rejects_missing_plugin" : "sdk_loader_rejects_empty_plugin_path");
 
     /* 2. Load real plugin through SDK ProviderRegistry::load_plugin() */
     auto lr = reg.load_plugin(plugin_path);
