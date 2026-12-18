@@ -19,6 +19,8 @@ Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded
 | **v0.1.1 Release-Gate Main CI (`ci.yml`)** | `main` (`c1b81ff`) | 6 jobs: Win2025 x64/x86 Modern & Win7 PE `6.01` Static `/MT`, Linux GCC `.so` + `ser2net` V3, Linux Clang ASan + Fatal UBSan + 60s `fuzz_rfc2217_wire`, macOS 15 arm64 `.dylib` | `windows-2025`, `ubuntu-24.04`, `macos-15` | 2026-12-10 | **6 / 0 / 0 jobs** | **V1 / V2 / V3** (`ser2net` PTY) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48488664266 |
 | **v0.1.1 Release Packaging (`release.yml`)** | `tag v0.1.1` (`c1b81ff`) | 5 jobs: Resolve Pinned Siblings (`PeripheralLink` `v0.1.0` `55fc168`) & CI Gate, `linux-x64` (`ser2net` verified), `macos-arm64` & `windows-x64` packages, CycloneDX SBOM, `SHA256SUMS.txt` + SLSA attestation, publish pre-release | `ubuntu-24.04`, `macos-15`, `windows-2025` | 2026-12-10 | **5 / 0 / 0 jobs** (`prerelease=True`, 6 assets verified vs `SHA256SUMS.txt`, SLSA attested) | **Release (`v0.1.1`)** | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48490321846 |
 | **`main` CI (`ci.yml`, `57833c4`, PR #4 Merge)** | `main` (`57833c4`) | 6 jobs: Win2025 x64/x86 Modern & Win7 PE `6.01` Static `/MT` (never run on Win7), Linux GCC `.so` + `ser2net` V3, Linux Clang ASan+Fatal UBSan + 60s `fuzz_rfc2217_wire`, macOS arm64/x64 | `windows-2025`, `ubuntu-24.04`, `macos-15` | 2026-12-11 | **6 / 0 / 0 jobs** (`1/1` CTest across all jobs, `ser2net` V3 interop, 60s ASan+fatal UBSan fuzz) | **V1 / V2 / V3** (`ser2net` PTY) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/48730694231 |
+| **`main` CI (`ci.yml`, `72acb51`, PR #5 Merge)** | `main` (`72acb51`) | 6 jobs: Win2025 x64/x86 Modern & Win7 PE `6.01` Static `/MT` (never run on Win7), Linux GCC `.so` + `ser2net` V3, Linux Clang ASan+Fatal UBSan + 60s `fuzz_rfc2217_wire`, macOS 15 arm64 `.dylib` | `windows-2025`, `ubuntu-24.04`, `macos-15` | 2026-12-13 | **6 / 0 / 0 jobs** | **V1 / V2 / V3** (`ser2net` PTY) | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/49089514430 |
+| **Scheduled Fuzz (`fuzz.yml`, `schedule`)** | `main` (`72acb51`, `schedule`) | 1 job: Linux Clang ASan + Fatal UBSan 10-minute `fuzz_rfc2217_wire` campaign (first `schedule`-event run) | `ubuntu-24.04` | 2026-12-13 | **1 / 0 / 0 jobs** (`6,392,601` runs in `601 s`, `0` crashes/ASan/UBSan findings) | **Fuzzing (10m Fatal ASan + UBSan)** | https://github.com/mkduncan/PeripheralLink-Provider-Rfc2217/actions/runs/49154976622 |
 
 ### Verified Release Asset Digests (`v0.1.1`)
 
@@ -61,3 +63,15 @@ Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded
 | **Physical RFC 2217 Hardware Serial Server (`V5`)** | **Blocked** | Upstream software `ser2net 4.6.0` over Linux kernel PTY (`V3`) passed in CI (`48177817142`, `27/27`); physical hardware terminal/serial servers (`V5`) remain untested. |
 | **Windows 7 Legacy Runtime Execution** | **Blocked / Never Run on Win7** | Binaries are built targeting Windows 7 PE subsystem `6.01` with static `/MT` in CI (`48177817142`), and have never run on Windows 7. |
 | **Java 8 Runtime Verification** | **Partial** | Bytecode compiles with `javac --release 8`, tested at runtime only on OpenJDK 21 x64 (Java 8 JRE not tested). |
+
+---
+
+## 5. Branch Disposition
+
+| Branch | Head Commit | Pull Request | Disposition |
+|---|---|---|---|
+| `work/v0.1.1` | `3656606` | PR #1 (merged 2026-12-10) | Merged and deleted. |
+| `work/v0.1.1-ledger` | `b46e538` | PR #2 (merged 2026-12-10) | Merged and deleted. |
+| `work/v0.1.1-release-record` | `27fd9ed` | PR #3 (merged 2026-12-10) | Merged and deleted. |
+| `work/item1-open-findings` | `ed1cfef` | PR #4 (merged 2026-12-11) | Merged and deleted. |
+| `work/item1-scheduled-fuzz-text` | `358cdf2` | PR #5 (merged 2026-12-13) | Merged and deleted. |
