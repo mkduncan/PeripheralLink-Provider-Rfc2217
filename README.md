@@ -1,6 +1,6 @@
-# PeripheralLink-Provider-Rfc2217 (`v0.1.1`)
+# PeripheralLink-Provider-Rfc2217 (`v0.2.0`)
 
-> **Status:** Pre-1.0 preview (`v0.1.1`). **License:** [MIT License](LICENSE) (`SPDX: MIT`, Copyright (c) 2026 Michael Duncan).
+> **Status:** Pre-1.0 preview (`v0.2.0`). **License:** [MIT License](LICENSE) (`SPDX: MIT`, Copyright (c) 2026 Michael Duncan).
 
 Out-of-tree **RFC 2217 (Telnet Com Port Control Option, Option `0x2C`)** remote serial transport provider plugin for [`PeripheralLink`](https://github.com/mkduncan/PeripheralLink).
 
@@ -16,7 +16,7 @@ Demonstrates PeripheralLink's **Zero Core Privilege** extension architecture: a 
 | `transport_kind` | `rfc2217` |
 | `uri_schemes` | `rfc2217`, `sim-rfc2217` |
 | `capabilities` | `device`, `stream` |
-| Entry Symbol | `pl_provider_v1_init` (Extension ABI v1) |
+| Entry Symbol | `pl_provider_v1_init` (Extension ABI v1/v2 compatible) |
 | Platforms Tested | Windows `x64` & `x86` (MSVC `19.52` Modern + Windows 7-targeted PE `6.01` static `/MT` build, never run on Windows 7; local Clang `23` ASan+UBSan; OpenJDK `21` x64 JNI with `--release 8` bytecode), Linux `x86_64` (GCC `13.3`/`15.2` `.so` + `ser2net 4.6.0` V3 interop; Clang 19 ASan+fatal UBSan + 60s push / 10m scheduled `libFuzzer`), macOS 15 `arm64` (AppleClang `.dylib`) — see [`docs/VERIFICATION.md`](docs/VERIFICATION.md) |
 | Achieved Fidelity | **`V1`** (in-process simulated RFC 2217 endpoint), **`V2`** (OS loopback TCP), and **`V3`** (third-party upstream `ser2net 4.6.0` over Linux kernel PTY in CI) |
 

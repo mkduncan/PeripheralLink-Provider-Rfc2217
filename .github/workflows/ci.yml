@@ -312,7 +312,7 @@ jobs:
           set +e
           python3 -u PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
             build-sdk/test_sdk_loader_interop \
-            build-plugin-v012/pl_provider_rfc2217.so 2>&1 | tee /tmp/interop-v012-sdkloader.log
+            build-plugin-v012/pl_provider_rfc2217.so --check-missing-path 2>&1 | tee /tmp/interop-v012-sdkloader.log
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
@@ -337,7 +337,7 @@ jobs:
           set +e
           python3 -u PeripheralLink-Provider-Rfc2217/tests/test_ser2net_interop.py \
             build-sdk/test_sdk_loader_interop \
-            build-plugin-pinned/pl_provider_rfc2217.so 2>&1 | tee /tmp/interop-pinned-sdkloader.log
+            build-plugin-pinned/pl_provider_rfc2217.so --check-missing-path 2>&1 | tee /tmp/interop-pinned-sdkloader.log
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then

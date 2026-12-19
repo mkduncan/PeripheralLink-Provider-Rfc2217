@@ -2,9 +2,11 @@
 
 All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this file.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-18
 
 ### Changed
+- **Version bump & SDK `v0.2.1` pin:** Bumped version from `0.1.1` to `0.2.0` (`CMakeLists.txt`, `src/rfc2217_provider.cpp`, `README.md`, `docs/extension-proof.md`). Moved `siblings.lock` SDK pin to `v0.2.1` (`5957a4af50ac08099aff3228b06f38fd5e188621`), which fixes the Linux double-`dlerror()` `NULL` dereference in `src/core/registry.cpp:854` caught in `50374274946`.
+- **Missing-path loader check enabled:** Forwarded extra CLI arguments in `tests/test_ser2net_interop.py` and passed `--check-missing-path` to `test_sdk_loader_interop` in both Config A (`v0.1.2` headers) and Config B (pinned `v0.2.1` headers) inside `.github/workflows/ci.yml`.
 - Moved `siblings.lock` SDK pin from `v0.1.2` (`b99aebe`) to `v0.2.0` (`4646cd1`) and pinned `PeripheralLink-Contract` `v0.1.1` (`8bb7423`) for SDK-loader CI testing.
 - Added `tests/test_sdk_loader_interop.cpp` and the `sdk-loader-abi-interop` CI job loading the real `pl_provider_rfc2217.so` through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verifying `27/27` `ser2net` interop in both configurations (built against `v0.1.2` ABI v1 headers via v2-to-v1 fallback, and built against the pinned SDK headers), plus `pl-cli --plugin` registration and a non-27/27 gate self-test.
 - Hardened `.github/workflows/release.yml` (latest non-PR CI gate, dated `CHANGELOG.md` check, `ldd` load-address stripping, `scripts/check_release_notes.py --online` on dry-run and tag).

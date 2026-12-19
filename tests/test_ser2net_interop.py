@@ -76,12 +76,13 @@ def run_pty_responder(pty_path: str, stop_ev: threading.Event) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print(f"Usage: {sys.argv[0]} <test_rfc2217_provider> <pl_provider_rfc2217.so>", file=sys.stderr)
+    if len(sys.argv) < 3:
+        print(f"Usage: {sys.argv[0]} <test_rfc2217_provider> <pl_provider_rfc2217.so> [extra args...]", file=sys.stderr)
         return 2
 
     test_bin = os.path.abspath(sys.argv[1])
     plugin_so = os.path.abspath(sys.argv[2])
+    extra_args = sys.argv[3:]
 
     for tool in ("ser2net", "socat"):
         if shutil.which(tool) is None:
@@ -154,7 +155,7 @@ def main() -> int:
 
         uri = f"rfc2217:127.0.0.1:{port}@115200,8N1,none"
         print(f"Running third-party ser2net V3 interop test against {uri}")
-        res = subprocess.run([test_bin, plugin_so, "--interop-uri", uri], text=True)
+        res = subprocess.run([test_bin, plugin_so, "--interop-uri", uri, *extra_args], text=True)
         return res.returncode
     finally:
         stop_ev.set()

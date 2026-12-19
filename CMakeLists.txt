@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PeripheralLinkProviderRfc2217 VERSION 0.1.1 LANGUAGES C CXX)
+project(PeripheralLinkProviderRfc2217 VERSION 0.2.0 LANGUAGES C CXX)
 
 option(PL_RFC2217_BUILD_TESTS "Build standalone RFC 2217 provider ABI & wire tests" ON)
 option(PL_RFC2217_BUILD_FUZZ  "Build Clang libFuzzer wire/config/URI parser harness" OFF)
