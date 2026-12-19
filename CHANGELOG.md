@@ -4,9 +4,13 @@ All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-19
+
 ### Changed
-- Re-pinned `siblings.lock` SDK dependency from `v0.2.1` (`5957a4a`) to `v0.3.0` (`4a435960cfb8a40ef6759d85dba7b46c1c020143`) and verified both Config A (`v0.1.2` headers) and Config B (`SDK v0.3.0` headers) `27/27` ser2net interop under the `v0.3.0` loader.
-- Corrected `[0.2.0]` section date to its UTC publication date (`2026-12-19T02:16:37Z`).
+- **Version bump:** Bumped version from `0.2.0` to `0.2.1` (`CMakeLists.txt`, `src/rfc2217_provider.cpp`, `README.md`, `docs/extension-proof.md`).
+- **SDK `v0.3.1` pin:** Re-pinned `siblings.lock` SDK dependency to `v0.3.1` (`b8a750cb6cc2298bb57fe467de8d027ae8c59afc`; after verifying `v0.3.0` `4a435960cfb8a40ef6759d85dba7b46c1c020143` in PR #11 / `50462180867`) and verified Config A (`v0.1.2` headers) and Config B (`SDK v0.3.1` headers) `27/27` `ser2net` interop plus missing-path rejection under the `v0.3.1` loader.
+- **Changelog date correction:** Corrected `[0.2.0]` section date to its UTC publication date (`2026-12-19T02:16:37Z`).
+- **Release notes comparison:** Added `### Comparison vs v0.2.0` section in `.github/workflows/release.yml`.
 
 ## [0.2.0] - 2026-12-19
 

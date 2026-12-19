@@ -237,7 +237,10 @@ jobs:
               "- **Fidelity Labels:** `V1` (in-process simulated), `V2` (loopback TCP), `V3` (Linux `ser2net` PTY interop in the CI run above); physical RFC 2217 hardware (`V5`) is untested.\n"
               "- **Included Binaries:** `linux-x64` (`.so`), `windows-x64` (`.dll`), and `macos-arm64` (`.dylib`) shared plugin archives.\n"
               "- **Integrity & Provenance:** Build-derived CycloneDX 1.5 SBOM (`sbom-provider-rfc2217.cdx.json`), `SHA256SUMS.txt`, `NOTICE.txt`, and SLSA build-provenance attestations.\n"
-              "- **License:** MIT License (`Copyright (c) 2026 Michael Duncan`).\n"
+              "- **License:** MIT License (`Copyright (c) 2026 Michael Duncan`).\n\n"
+              "### Comparison vs v0.2.0\n"
+              f"- Updates version strings from `0.2.0` to `0.2.1` and advances the `siblings.lock` SDK pin from `v0.2.1` (`5957a4a`) to `{sdk_tag}` (`{sdk_sha[:7]}`).\n"
+              "- No regressions in test counts: `27/27` `ser2net` interop in both Config A (`v0.1.2` headers) and Config B (pinned SDK headers), `7/7` CI jobs, and `60s` push `fuzz_rfc2217_wire` with `0` findings.\n"
           )
           with open("/tmp/release-notes.md", "w", encoding="utf-8", newline="\n") as f:
               f.write(notes)

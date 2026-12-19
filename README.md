@@ -1,6 +1,6 @@
-# PeripheralLink-Provider-Rfc2217 (`v0.2.0`)
+# PeripheralLink-Provider-Rfc2217 (`v0.2.1`)
 
-> **Status:** Pre-1.0 preview (`v0.2.0`). **License:** [MIT License](LICENSE) (`SPDX: MIT`, Copyright (c) 2026 Michael Duncan).
+> **Status:** Pre-1.0 preview (`v0.2.1`). **License:** [MIT License](LICENSE) (`SPDX: MIT`, Copyright (c) 2026 Michael Duncan).
 
 Out-of-tree **RFC 2217 (Telnet Com Port Control Option, Option `0x2C`)** remote serial transport provider plugin for [`PeripheralLink`](https://github.com/mkduncan/PeripheralLink).
 
