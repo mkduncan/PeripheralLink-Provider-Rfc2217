@@ -2,7 +2,13 @@
 
 All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this file.
 
-## [0.2.0] - 2026-12-18
+## [Unreleased]
+
+### Changed
+- Re-pinned `siblings.lock` SDK dependency from `v0.2.1` (`5957a4a`) to `v0.3.0` (`4a435960cfb8a40ef6759d85dba7b46c1c020143`) and verified both Config A (`v0.1.2` headers) and Config B (`SDK v0.3.0` headers) `27/27` ser2net interop under the `v0.3.0` loader.
+- Corrected `[0.2.0]` section date to its UTC publication date (`2026-12-19T02:16:37Z`).
+
+## [0.2.0] - 2026-12-19
 
 ### Changed
 - **Version bump & SDK `v0.2.1` pin:** Bumped version from `0.1.1` to `0.2.0` (`CMakeLists.txt`, `src/rfc2217_provider.cpp`, `README.md`, `docs/extension-proof.md`). Moved `siblings.lock` SDK pin to `v0.2.1` (`5957a4af50ac08099aff3228b06f38fd5e188621`), which fixes the Linux double-`dlerror()` `NULL` dereference in `src/core/registry.cpp:854` caught in `50374274946`.
