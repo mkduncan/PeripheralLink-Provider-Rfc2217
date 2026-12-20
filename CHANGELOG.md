@@ -4,6 +4,14 @@ All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this 
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-20
+
+### Added
+- **Packaged plugin archive verification gate (`scripts/verify_packaged_plugin.py`, `.github/workflows/release.yml`, `.github/workflows/ci.yml`):** Unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) and loads the packaged shared library through the pinned SDK's `pl-cli --plugin` (`list`, `sim-rfc2217` `send @ID?`, loopback Python RFC 2217 TCP responder `send @ID?` checking responder observation, plus `--with-ser2net` on Linux) before `publish-release`. Adds `--self-test` in `sdk-loader-abi-interop` and a dispatch-only `plant_package_fault` input (blocked on tags) to prove a missing plugin library blocks publishing.
+
+### Changed
+- **Version bump & SDK `v0.5.1` pin:** Bumped version from `0.2.2` to `0.2.3` (`CMakeLists.txt`, `src/rfc2217_provider.cpp`, `README.md`, `docs/extension-proof.md`, `docs/VERIFICATION.md`), advanced `siblings.lock` SDK pin from `v0.4.0` (`357eb2352c28a55269213eb04dd10f87dff0f78d`) to `v0.5.1` (`5b63ba7b6ab887cc3f2ea3f094509d29f11cafdc`), and updated dynamic archive-size delta baselines in `release.yml` to `v0.2.2`.
+
 ## [0.2.2] - 2026-12-20
 
 ### Changed
