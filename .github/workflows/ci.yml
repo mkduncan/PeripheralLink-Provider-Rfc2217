@@ -348,6 +348,14 @@ jobs:
           grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-pinned-sdkloader.log
           ./build-sdk/pl-cli --plugin "$PWD/build-plugin-pinned/pl_provider_rfc2217.so" --json list | grep -q "rfc2217"
           echo "CONFIG_B_PINNED_HEADERS_SDK_LOADER_OK"
+      - name: Self-Test Packaged Plugin Archive Verification Gate
+        run: |
+          set -euo pipefail
+          python3 PeripheralLink-Provider-Rfc2217/scripts/verify_packaged_plugin.py \
+            --self-test \
+            --platform linux-x64 \
+            --plugin build-plugin-pinned/pl_provider_rfc2217.so \
+            --pl-cli build-sdk/pl-cli
       - name: Gate Self-Test (Reject Non-27/27 Summary)
         run: |
           set -euo pipefail
