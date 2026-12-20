@@ -246,6 +246,9 @@ jobs:
               f.write(notes)
           PY
           python3 scripts/check_release_notes.py /tmp/release-notes.md --online \
+            --primary-repo "${{ github.repository }}" \
+            --changelog CHANGELOG.md \
+            --release-repo "${{ github.repository }}" \
             --repo mkduncan/PeripheralLink-Provider-Rfc2217 \
             --repo mkduncan/PeripheralLink
       - name: Publish GitHub Pre-Release (on Version Tag)
