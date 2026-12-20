@@ -4,9 +4,13 @@ All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this 
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-20
+
 ### Changed
+- **Version bump:** Bumped version from `0.2.1` to `0.2.2` (`CMakeLists.txt`, `src/rfc2217_provider.cpp`, `README.md`, `docs/extension-proof.md`).
 - **SDK `v0.4.0` pin:** Re-pinned `siblings.lock` SDK dependency from `v0.3.1` (`b8a750cb6cc2298bb57fe467de8d027ae8c59afc`) to `v0.4.0` (`357eb2352c28a55269213eb04dd10f87dff0f78d`).
 - **Release notes checker & changelog date:** Synced upgraded `scripts/check_release_notes.py` (verifying cited runs' commit SHAs including bare run IDs and comparing `CHANGELOG.md` dates against GitHub release UTC publication dates), wired `--primary-repo`, `--changelog`, and `--release-repo` into `.github/workflows/release.yml`, and corrected `[0.1.0]` date from `2026-12-07` to `2026-12-09` UTC.
+- **Release notes comparison:** Updated `### Comparison vs v0.2.1` section in `.github/workflows/release.yml`.
 
 ## [0.2.1] - 2026-12-19
 

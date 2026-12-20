@@ -1,6 +1,6 @@
 # Out-of-Tree Provider Extension Proof (`PeripheralLink-Provider-Rfc2217`)
 
-**Provider:** `PeripheralLink-Provider-Rfc2217` (`io.github.mkduncan.peripherallink.ext.rfc2217`, v0.2.1)  
+**Provider:** `PeripheralLink-Provider-Rfc2217` (`io.github.mkduncan.peripherallink.ext.rfc2217`, v0.2.2)  
 **License:** MIT License (`LICENSE`, Copyright (c) 2026 Michael Duncan)  
 **Transport Kind:** `rfc2217` (RFC 2217 Telnet Com Port Control Option `0x2C`)  
 **URI Schemes:** `rfc2217`, `sim-rfc2217`  
