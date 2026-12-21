@@ -348,6 +348,35 @@ jobs:
           grep -q "Interop Summary: 27 passed, 0 failed." /tmp/interop-pinned-sdkloader.log
           ./build-sdk/pl-cli --plugin "$PWD/build-plugin-pinned/pl_provider_rfc2217.so" --json list | grep -q "rfc2217"
           echo "CONFIG_B_PINNED_HEADERS_SDK_LOADER_OK"
+      - name: Upload Dynamic Interop Summary JSON
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, re
+          pat = re.compile(r"Interop Summary:\s*(\d+)\s+passed,\s*(\d+)\s+failed\.")
+          def parse(path):
+              txt = open(path, encoding="utf-8", errors="replace").read()
+              m = pat.search(txt)
+              assert m, f"Missing Interop Summary in {path}"
+              return int(m.group(1)), int(m.group(2))
+          ap, af = parse("/tmp/interop-v012-sdkloader.log")
+          bp, bf = parse("/tmp/interop-pinned-sdkloader.log")
+          summary = {
+              "config_a_passed": ap,
+              "config_a_failed": af,
+              "config_b_passed": bp,
+              "config_b_failed": bf,
+          }
+          with open("/tmp/interop-summary.json", "w", encoding="utf-8") as f:
+              json.dump(summary, f, indent=2)
+              f.write("\n")
+          print("INTEROP_SUMMARY_JSON:", json.dumps(summary))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rfc2217-interop-summary
+          path: /tmp/interop-summary.json
+          retention-days: 14
       - name: Self-Test Packaged Plugin Archive Verification Gate
         run: |
           set -euo pipefail

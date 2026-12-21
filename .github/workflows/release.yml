@@ -17,6 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: read
   contents: write
   id-token: write
   attestations: write
@@ -31,6 +32,7 @@ jobs:
       sdk_sha: ${{ steps.lock.outputs.sdk_sha }}
       contract_sha: ${{ steps.lock.outputs.contract_sha }}
       ci_url: ${{ steps.gate.outputs.ci_url }}
+      ci_run_id: ${{ steps.gate.outputs.ci_run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,7 +65,9 @@ jobs:
             exit 1
           fi
           echo "ci_url=${CI_URL}" >> "$GITHUB_OUTPUT"
-          echo "Verified green CI run: ${CI_URL}"
+          CI_RUN_ID="$(python3 -c 'import re, sys; m=re.search(r"/actions/runs/(\d+)", sys.argv[1]); assert m; print(m.group(1))' "$CI_URL")"
+          echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
+          echo "Verified green CI run: ${CI_URL} (id=${CI_RUN_ID})"
 
   build:
     name: Build & Package ${{ matrix.platform }}
@@ -321,6 +325,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CI_URL: ${{ needs.resolve-siblings.outputs.ci_url }}
+          CI_RUN_ID: ${{ needs.resolve-siblings.outputs.ci_run_id }}
           SDK_TAG: ${{ needs.resolve-siblings.outputs.sdk_tag }}
           SDK_SHA: ${{ needs.resolve-siblings.outputs.sdk_sha }}
           IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
@@ -331,8 +336,24 @@ jobs:
             echo "::error::plant_package_fault must never be enabled on a tag release"
             exit 1
           fi
+          TODAY_UTC="$(date -u +%Y-%m-%d)"
+          if [ "$IS_TAG" = "true" ]; then
+            TARGET_VER="${GITHUB_REF_NAME#v}"
+            ENFORCE_PUBLISH_DATE="true"
+          else
+            TARGET_VER="$(python3 -c 'import re; txt=open("CMakeLists.txt", encoding="utf-8").read(); print(re.search(r"project\([^)]*VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", txt).group(1))')"
+            if gh api "repos/${{ github.repository }}/releases/tags/v${TARGET_VER}" --jq '.draft' 2>/dev/null | grep -qx 'false'; then
+              ENFORCE_PUBLISH_DATE="false"
+            else
+              ENFORCE_PUBLISH_DATE="true"
+            fi
+          fi
+          export TODAY_UTC TARGET_VER ENFORCE_PUBLISH_DATE
+          rm -rf /tmp/rfc-interop-dl
+          gh run download "${CI_RUN_ID}" -R "${{ github.repository }}" -n rfc2217-interop-summary -D /tmp/rfc-interop-dl
+          gh run view "${CI_RUN_ID}" -R "${{ github.repository }}" --json jobs > /tmp/rfc-ci-jobs.json
           python3 - <<'PY'
-          import glob, os, re
+          import glob, json, os, re
           tag = os.environ["GITHUB_REF_NAME"]
           ver = tag.lstrip("v")
           sha = os.environ["GITHUB_SHA"]
@@ -340,9 +361,26 @@ jobs:
           sdk_tag = os.environ["SDK_TAG"]
           sdk_sha = os.environ["SDK_SHA"]
           assert ci_url and ci_url.strip(), "missing ci_url"
-          if os.environ["IS_TAG"] == "true":
+          interop = json.load(open("/tmp/rfc-interop-dl/interop-summary.json", encoding="utf-8"))
+          cfg_a_p = interop["config_a_passed"]
+          cfg_a_f = interop["config_a_failed"]
+          cfg_a_tot = cfg_a_p + cfg_a_f
+          cfg_b_p = interop["config_b_passed"]
+          cfg_b_f = interop["config_b_failed"]
+          cfg_b_tot = cfg_b_p + cfg_b_f
+          assert cfg_a_f == 0 and cfg_b_f == 0 and cfg_a_p > 0 and cfg_b_p > 0, f"Bad interop summary: {interop}"
+          ci_jobs = json.load(open("/tmp/rfc-ci-jobs.json", encoding="utf-8"))["jobs"]
+          jobs_passed = sum(1 for j in ci_jobs if j.get("conclusion") == "success")
+          jobs_total = len(ci_jobs)
+          today_utc = os.environ["TODAY_UTC"]
+          target_ver = os.environ["TARGET_VER"]
+          if os.environ["ENFORCE_PUBLISH_DATE"] == "true":
               cl = open("CHANGELOG.md", encoding="utf-8").read()
-              assert re.search(rf"^## \[{re.escape(ver)}\] - \d{{4}}-\d{{2}}-\d{{2}}", cl, re.MULTILINE), f"CHANGELOG.md missing dated section for {ver}"
+              m_cl = re.search(rf"^## \[{re.escape(target_ver)}\] - (\d{{4}}-\d{{2}}-\d{{2}})", cl, re.MULTILINE)
+              assert m_cl, f"CHANGELOG.md missing dated section for {target_ver}"
+              assert m_cl.group(1) == today_utc, (
+                  f"CHANGELOG.md [{target_ver}] date {m_cl.group(1)} != UTC publication date {today_utc}"
+              )
           baseline_sizes = {
               "linux-x64.tar.gz": 74957,
               "macos-arm64.tar.gz": 56435,
@@ -364,7 +402,7 @@ jobs:
               "### Verified Release Gate\n"
               f"- **CI Run (exact commit `{sha}`):** {ci_url}\n"
               f"- **Pinned SDK Checkout (`siblings.lock`):** `mkduncan/PeripheralLink` `{sdk_tag}` (`{sdk_sha}`)\n"
-              "- **ABI, Interop & Packaged Verification:** Loaded through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verified `27/27` against upstream `ser2net` over a Linux kernel PTY (`V3`) in both header configurations (built against SDK `v0.1.2` `b99aebe` ABI v1 headers via v2-to-v1 fallback, and built against the pinned SDK headers). `verify-package` unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) and loads the packaged shared library through `pl-cli --plugin` before publishing (`ser2net` checked on Linux).\n"
+              f"- **ABI, Interop & Packaged Verification:** Loaded through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verified against upstream `ser2net` over a Linux kernel PTY (`V3`) in both header configurations (Config A built against SDK `v0.1.2` `b99aebe` ABI v1 headers via v2-to-v1 fallback: `{cfg_a_p}/{cfg_a_tot}`; Config B built against the pinned SDK headers: `{cfg_b_p}/{cfg_b_tot}`). `verify-package` unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) and loads the packaged shared library through `pl-cli --plugin` before publishing (`ser2net` checked on Linux).\n"
               "- **Fidelity Labels:** `V1` (in-process simulated), `V2` (loopback TCP), `V3` (Linux `ser2net` PTY interop in the CI run above); physical RFC 2217 hardware (`V5`) is untested.\n"
               "- **Included Binaries:** `linux-x64` (`.so`), `windows-x64` (`.dll`), and `macos-arm64` (`.dylib`) shared plugin archives.\n"
               "- **Integrity & Provenance:** Build-derived CycloneDX 1.5 SBOM (`sbom-provider-rfc2217.cdx.json`), `SHA256SUMS.txt`, `NOTICE.txt`, and SLSA build-provenance attestations.\n"
@@ -372,15 +410,20 @@ jobs:
               "### Comparison vs v0.2.2\n"
               f"- Updates version strings from `0.2.2` to `0.2.3`, advances the `siblings.lock` SDK pin from `v0.4.0` (`357eb23`) to `{sdk_tag}` (`{sdk_sha[:7]}`), and adds the 3-platform `verify-package` unpacked-archive gate (`scripts/verify_packaged_plugin.py`, plus `plant_package_fault` dry-run input and `--self-test` in CI).\n"
               + size_line
-              + "- No regressions in test counts: `27/27` `ser2net` interop in both Config A (`v0.1.2` headers) and Config B (pinned SDK headers), `7/7` CI jobs, and `60s` push `fuzz_rfc2217_wire` with `0` findings.\n"
+              + f"- No regressions in test counts: Config A (`v0.1.2` headers) `{cfg_a_p}/{cfg_a_tot}` and Config B (pinned SDK headers) `{cfg_b_p}/{cfg_b_tot}` `ser2net` interop, `{jobs_passed}/{jobs_total}` CI jobs, and `60s` push `fuzz_rfc2217_wire` with `0` findings.\n"
           )
           with open("/tmp/release-notes.md", "w", encoding="utf-8", newline="\n") as f:
               f.write(notes)
           PY
+          EXTRA_DATE_ARGS=()
+          if [ "$ENFORCE_PUBLISH_DATE" = "true" ]; then
+            EXTRA_DATE_ARGS=(--expected-version "${TARGET_VER}" --expected-publish-date "${TODAY_UTC}")
+          fi
           python3 scripts/check_release_notes.py /tmp/release-notes.md --online \
             --primary-repo "${{ github.repository }}" \
             --changelog CHANGELOG.md \
             --release-repo "${{ github.repository }}" \
+            "${EXTRA_DATE_ARGS[@]}" \
             --repo mkduncan/PeripheralLink-Provider-Rfc2217 \
             --repo mkduncan/PeripheralLink
       - name: Publish GitHub Pre-Release (on Version Tag)
