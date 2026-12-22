@@ -100,6 +100,12 @@ jobs:
           repository: ${{ github.repository_owner }}/PeripheralLink
           ref: ${{ needs.resolve-siblings.outputs.sdk_sha }}
           path: PeripheralLink
+      - uses: actions/checkout@v4
+        if: runner.os == 'macOS'
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink-Contract
+          ref: ${{ needs.resolve-siblings.outputs.contract_sha }}
+          path: PeripheralLink-Contract
       - name: Verify Pinned PeripheralLink Checkout
         shell: bash
         run: |
@@ -109,6 +115,14 @@ jobs:
           if [ "$ACTUAL" != "${{ needs.resolve-siblings.outputs.sdk_sha }}" ]; then
             echo "::error::Expected PeripheralLink SHA ${{ needs.resolve-siblings.outputs.sdk_sha }}, got $ACTUAL"
             exit 1
+          fi
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            CT_ACTUAL=$(git -C PeripheralLink-Contract rev-parse HEAD)
+            echo "Pinned PeripheralLink-Contract: $CT_ACTUAL"
+            if [ "$CT_ACTUAL" != "${{ needs.resolve-siblings.outputs.contract_sha }}" ]; then
+              echo "::error::Expected PeripheralLink-Contract SHA ${{ needs.resolve-siblings.outputs.contract_sha }}, got $CT_ACTUAL"
+              exit 1
+            fi
           fi
       - name: Install Ninja & ser2net (Linux)
         if: runner.os == 'Linux'
@@ -202,6 +216,18 @@ jobs:
           fi
           SAFE_TAG="${TAG//\//-}"
           tar -czf "out/peripherallink-provider-rfc2217-${SAFE_TAG}-${PLAT}.tar.gz" -C stage .
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            echo "=== Verifying packaged macos-arm64 plugin inside the single macOS job ==="
+            cmake -S PeripheralLink -B build-sdk-mac -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 \
+              -DPL_BUILD_CLI=ON -DPL_BUILD_TESTS=OFF -DPL_BUILD_GUI=OFF -DPL_BUILD_MCP=OFF -DPL_BUILD_JAVA=OFF
+            cmake --build build-sdk-mac --target pl-cli --parallel 4
+            python3 PeripheralLink-Provider-Rfc2217/scripts/verify_packaged_plugin.py \
+              --archive "out/peripherallink-provider-rfc2217-${SAFE_TAG}-${PLAT}.tar.gz" \
+              --platform "${PLAT}" \
+              --pl-cli "$PWD/build-sdk-mac/pl-cli"
+          fi
       - name: Build, Test, Capture Dependencies & Archive (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -255,8 +281,6 @@ jobs:
             runner: windows-2025
           - platform: windows-x64
             runner: windows-2022
-          - platform: macos-arm64
-            runner: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -358,6 +382,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           pattern: rfc2217-pkg-*
@@ -408,11 +434,22 @@ jobs:
             echo "::error::plant_package_fault must never be enabled on a tag release"
             exit 1
           fi
-          TODAY_UTC="$(date -u +%Y-%m-%d)"
           if [ "$IS_TAG" = "true" ]; then
             TARGET_VER="${GITHUB_REF_NAME#v}"
             ENFORCE_PUBLISH_DATE="true"
+            git fetch --tags --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}" >/dev/null 2>&1 || true
+            TODAY_UTC="$(python3 - "${GITHUB_REF_NAME}" <<'PY'
+          import datetime, subprocess, sys
+          tag = sys.argv[1]
+          out = subprocess.check_output(["git", "for-each-ref", "--format=%(objecttype) %(taggerdate:unix) %(creatordate:unix)", f"refs/tags/{tag}"], text=True).strip()
+          parts = out.split()
+          ts = parts[1] if len(parts) >= 2 and parts[0] == "tag" and parts[1].isdigit() else (parts[-1] if parts and parts[-1].isdigit() else "")
+          assert ts, f"Could not resolve UTC date for tag {tag}: {out!r}"
+          print(datetime.datetime.fromtimestamp(int(ts), tz=datetime.timezone.utc).strftime("%Y-%m-%d"))
+          PY
+          )"
           else
+            TODAY_UTC="$(date -u +%Y-%m-%d)"
             TARGET_VER="$(python3 -c 'import re; txt=open("CMakeLists.txt", encoding="utf-8").read(); print(re.search(r"project\([^)]*VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", txt).group(1))')"
             if gh api "repos/${{ github.repository }}/releases/tags/v${TARGET_VER}" --jq '.draft' 2>/dev/null | grep -qx 'false'; then
               ENFORCE_PUBLISH_DATE="false"
