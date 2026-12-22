@@ -4,6 +4,9 @@ All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this 
 
 ## [Unreleased]
 
+### Changed behaviour
+- **Static C/C++ runtime linking and oldest-supported-runner builds/verification in release archives (`.github/workflows/release.yml`):** `linux-x64` release archives are now built on `ubuntu-22.04` (glibc 2.35 base) with `-DPL_STATIC_RUNTIME=ON` (`-static-libgcc -static-libstdc++`, checked with `ldd` to exclude `libstdc++.so`/`libgcc_s.so`), `windows-x64` release archives are built with `-DPL_STATIC_RUNTIME=ON` (`/MT`, checked with `dumpbin /DEPENDENTS` to exclude `MSVCP140`/`VCRUNTIME140`/`CONCRT140`), and `macos-arm64` release archives target `-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3`. `verify-package` now unpacks and verifies plugin archives across all five runners (`windows-2025`, `windows-2022`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-15`). No plugin API, URI scheme, or wire behaviour changes.
+
 ## [0.2.3] - 2026-12-20
 
 ### Added
