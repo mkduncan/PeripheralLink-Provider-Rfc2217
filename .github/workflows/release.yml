@@ -424,6 +424,7 @@ jobs:
           rm -rf /tmp/rfc-interop-dl
           gh run download "${CI_RUN_ID}" -R "${{ github.repository }}" -n rfc2217-interop-summary -D /tmp/rfc-interop-dl
           gh run view "${CI_RUN_ID}" -R "${{ github.repository }}" --json jobs > /tmp/rfc-ci-jobs.json
+          gh api "repos/${{ github.repository }}/releases/tags/v0.2.3" > /tmp/rfc-prev-release.json
           python3 - <<'PY'
           import glob, json, os, re
           tag = os.environ["GITHUB_REF_NAME"]
@@ -446,20 +447,34 @@ jobs:
           jobs_total = len(ci_jobs)
           today_utc = os.environ["TODAY_UTC"]
           target_ver = os.environ["TARGET_VER"]
+          cl = open("CHANGELOG.md", encoding="utf-8").read()
           if os.environ["ENFORCE_PUBLISH_DATE"] == "true":
-              cl = open("CHANGELOG.md", encoding="utf-8").read()
               m_cl = re.search(rf"^## \[{re.escape(target_ver)}\] - (\d{{4}}-\d{{2}}-\d{{2}})", cl, re.MULTILINE)
               assert m_cl, f"CHANGELOG.md missing dated section for {target_ver}"
               assert m_cl.group(1) == today_utc, (
                   f"CHANGELOG.md [{target_ver}] date {m_cl.group(1)} != UTC publication date {today_utc}"
               )
-          baseline_sizes = {
-              "linux-x64.tar.gz": 74957,
-              "macos-arm64.tar.gz": 56435,
-              "windows-x64.zip": 68522,
-          }
+          m_sec = re.search(
+              rf"^## \[{re.escape(target_ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              cl,
+              re.MULTILINE | re.DOTALL,
+          )
+          changed_beh_block = ""
+          if m_sec:
+              m_cb = re.search(
+                  r"^### Changed behaviour\s*\n(.*?)(?=^### |\Z)",
+                  m_sec.group(1),
+                  re.MULTILINE | re.DOTALL,
+              )
+              if m_cb and m_cb.group(1).strip():
+                  changed_beh_block = "\n### Changed behaviour\n" + m_cb.group(1).strip() + "\n"
+          prev_rel = json.load(open("/tmp/rfc-prev-release.json", encoding="utf-8"))
+          prev_assets = {a["name"]: int(a["size"]) for a in prev_rel.get("assets", []) if "name" in a and "size" in a}
           size_parts = []
-          for suffix, old_sz in baseline_sizes.items():
+          for suffix in ("linux-x64.tar.gz", "macos-arm64.tar.gz", "windows-x64.zip"):
+              old_name = f"peripherallink-provider-rfc2217-v0.2.3-{suffix}"
+              assert old_name in prev_assets, f"Missing baseline asset {old_name} in v0.2.3 release"
+              old_sz = prev_assets[old_name]
               matches = sorted(glob.glob(f"dist/peripherallink-provider-rfc2217-*-{suffix}"))
               assert len(matches) == 1, f"Expected 1 archive for {suffix}, got {matches}"
               new_sz = os.path.getsize(matches[0])
@@ -467,20 +482,21 @@ jobs:
               pct = (diff_b / old_sz) * 100.0
               plat_label = suffix.split(".")[0]
               size_parts.append(f"`{plat_label}` `{old_sz}` -> `{new_sz}` B (`{diff_b:+d}` B, `{pct:+.2f}%`)")
-          size_line = "- **Archive sizes vs `v0.2.2`:** " + "; ".join(size_parts) + ".\n"
+          size_line = "- **Archive sizes vs `v0.2.3`:** " + "; ".join(size_parts) + ".\n"
           notes = (
               f"## PeripheralLink-Provider-Rfc2217 `{tag}` (Pre-1.0 Engineering Preview)\n\n"
-              "Out-of-tree RFC 2217 (`0x2C`) remote serial transport provider built solely against `pl/extension_abi.h` (Extension ABI v1/v2) with zero core SDK edits.\n\n"
-              "### Verified Release Gate\n"
+              "Out-of-tree RFC 2217 (`0x2C`) remote serial transport provider built solely against `pl/extension_abi.h` (Extension ABI v1/v2) with zero core SDK edits.\n"
+              + changed_beh_block
+              + "\n### Verified Release Gate\n"
               f"- **CI Run (exact commit `{sha}`):** {ci_url}\n"
               f"- **Pinned SDK Checkout (`siblings.lock`):** `mkduncan/PeripheralLink` `{sdk_tag}` (`{sdk_sha}`)\n"
-              f"- **ABI, Interop & Packaged Verification:** Loaded through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verified against upstream `ser2net` over a Linux kernel PTY (`V3`) in both header configurations (Config A built against SDK `v0.1.2` `b99aebe` ABI v1 headers via v2-to-v1 fallback: `{cfg_a_p}/{cfg_a_tot}`; Config B built against the pinned SDK headers: `{cfg_b_p}/{cfg_b_tot}`). `verify-package` unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) and loads the packaged shared library through `pl-cli --plugin` before publishing (`ser2net` checked on Linux).\n"
+              f"- **ABI, Interop & Packaged Verification:** Loaded through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verified against upstream `ser2net` over a Linux kernel PTY (`V3`) in both header configurations (Config A built against SDK `v0.1.2` `b99aebe` ABI v1 headers via v2-to-v1 fallback: `{cfg_a_p}/{cfg_a_tot}`; Config B built against the pinned SDK headers: `{cfg_b_p}/{cfg_b_tot}`). `verify-package` unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) across five runners (`windows-2025`, `windows-2022`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-15`) and loads the packaged shared library through `pl-cli --plugin` before publishing (`ser2net` checked on Linux).\n"
               "- **Fidelity Labels:** `V1` (in-process simulated), `V2` (loopback TCP), `V3` (Linux `ser2net` PTY interop in the CI run above); physical RFC 2217 hardware (`V5`) is untested.\n"
               "- **Included Binaries:** `linux-x64` (`.so`), `windows-x64` (`.dll`), and `macos-arm64` (`.dylib`) shared plugin archives.\n"
               "- **Integrity & Provenance:** Build-derived CycloneDX 1.5 SBOM (`sbom-provider-rfc2217.cdx.json`), `SHA256SUMS.txt`, `NOTICE.txt`, and SLSA build-provenance attestations.\n"
               "- **License:** MIT License (`Copyright (c) 2026 Michael Duncan`).\n\n"
-              "### Comparison vs v0.2.2\n"
-              f"- Updates version strings from `0.2.2` to `0.2.3`, advances the `siblings.lock` SDK pin from `v0.4.0` (`357eb23`) to `{sdk_tag}` (`{sdk_sha[:7]}`), and adds the 3-platform `verify-package` unpacked-archive gate (`scripts/verify_packaged_plugin.py`, plus `plant_package_fault` dry-run input and `--self-test` in CI).\n"
+              "### Comparison vs v0.2.3\n"
+              f"- Updates version strings from `0.2.3` to `{ver}`, advances the `siblings.lock` SDK pin from `v0.5.1` (`5b63ba7`) to `{sdk_tag}` (`{sdk_sha[:7]}`), switches release builds to static C/C++ runtimes on oldest supported runners (`ubuntu-22.04`, `windows-2022`, macOS `13.3`) verified across all five `verify-package` runners, replaces hardcoded archive-size baselines with dynamic `gh api` lookups against `v0.2.3`, and syncs pagination-hardened `scripts/check_release_notes.py`.\n"
               + size_line
               + f"- No regressions in test counts: Config A (`v0.1.2` headers) `{cfg_a_p}/{cfg_a_tot}` and Config B (pinned SDK headers) `{cfg_b_p}/{cfg_b_tot}` `ser2net` interop, `{jobs_passed}/{jobs_total}` CI jobs, and `60s` push `fuzz_rfc2217_wire` with `0` findings.\n"
           )
