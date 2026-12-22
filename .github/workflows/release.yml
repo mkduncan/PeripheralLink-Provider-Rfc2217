@@ -88,7 +88,7 @@ jobs:
           - platform: linux-x64
             runner: ubuntu-22.04
           - platform: windows-x64
-            runner: windows-2025
+            runner: windows-2022
           - platform: macos-arm64
             runner: macos-15
     steps:
@@ -165,8 +165,14 @@ jobs:
           if [ "$(uname -s)" = "Linux" ]; then
             LDD_OUT="$(ldd stage/lib/pl_provider_rfc2217.so)"
             echo "$LDD_OUT"
-            if echo "$LDD_OUT" | grep -E 'libstdc\+\+\.so|libgcc_s\.so'; then
-              echo "::error::Unexpected dynamic libstdc++/libgcc_s dependency in static-runtime pl_provider_rfc2217.so"
+            if echo "$LDD_OUT" | grep -E 'libstdc\+\+\.so'; then
+              echo "::error::Unexpected dynamic libstdc++ dependency in static-libstdc++ pl_provider_rfc2217.so"
+              exit 1
+            fi
+            READELF_OUT="$(readelf --version-info stage/lib/pl_provider_rfc2217.so)"
+            if echo "$READELF_OUT" | grep -E 'GLIBCXX_'; then
+              echo "::error::Unexpected GLIBCXX symbol version requirement in static-libstdc++ pl_provider_rfc2217.so"
+              echo "$READELF_OUT" | grep -E 'GLIBCXX_' >&2
               exit 1
             fi
             echo "LINUX_STATIC_PLUGIN_DEPS_OK"
