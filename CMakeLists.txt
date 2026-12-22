@@ -77,7 +77,9 @@ function(pl_rfc2217_apply_flags target_name)
     else()
         target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
         if((PL_STATIC_RUNTIME OR PL_LEGACY_TARGET STREQUAL "linux-legacy") AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-            target_link_options(${target_name} PRIVATE -static-libgcc -static-libstdc++)
+            # Keep shared libgcc_s.so.1 so C++ exception unwinding works across dlopen boundaries;
+            # static libstdc++ removes libstdc++.so.6 / GLIBCXX version coupling.
+            target_link_options(${target_name} PRIVATE -shared-libgcc -static-libstdc++)
         endif()
         if(APPLE AND PL_LEGACY_TARGET STREQUAL "macos-legacy")
             target_compile_definitions(${target_name} PRIVATE PL_LEGACY_MACOS=1)
