@@ -4,8 +4,13 @@ All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this 
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-22
+
 ### Changed behaviour
 - **Static C/C++ runtime linking and oldest-supported-runner builds/verification in release archives (`.github/workflows/release.yml`, `CMakeLists.txt`):** `linux-x64` release archives are now built on `ubuntu-22.04` (glibc 2.35 base) with `-DPL_STATIC_RUNTIME=ON` (`-shared-libgcc -static-libstdc++`, preserving cross-`dlopen` exception unwinding via shared `libgcc_s.so.1`, checked with `ldd` to exclude `libstdc++.so` and `readelf --version-info` to exclude `GLIBCXX_`), `windows-x64` release archives are built on `windows-2022` with `-DPL_STATIC_RUNTIME=ON` (`/MT`, checked with `dumpbin /DEPENDENTS` to exclude `MSVCP140`/`VCRUNTIME140`/`CONCRT140`), and `macos-arm64` release archives target `-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3`. `verify-package` now unpacks and verifies plugin archives across all five runners (`windows-2025`, `windows-2022`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-15`). No plugin API, URI scheme, or wire behaviour changes.
+
+### Changed
+- **Version bump & SDK `v0.7.0` pin:** Bumped version from `0.2.3` to `0.2.4` (`CMakeLists.txt`, `src/rfc2217_provider.cpp`, `README.md`, `docs/extension-proof.md`, `docs/VERIFICATION.md`), advanced `siblings.lock` SDK pin from `v0.5.1` (`5b63ba7b6ab887cc3f2ea3f094509d29f11cafdc`) to `v0.7.0` (`a16139da4bff5c8cba1e1851a2e186cf0bcb2640`), replaced hardcoded `v0.2.2` archive-size baselines in `.github/workflows/release.yml` with dynamic `gh api` lookups against `v0.2.3` plus `### Changed behaviour` extraction from `CHANGELOG.md`, and synced pagination-hardened `scripts/check_release_notes.py` (`--paginate --slurp` + `parse_paginated_json_list`).
 
 ## [0.2.3] - 2026-12-20
 
