@@ -537,7 +537,7 @@ jobs:
               "Out-of-tree RFC 2217 (`0x2C`) remote serial transport provider built solely against `pl/extension_abi.h` (Extension ABI v1/v2) with zero core SDK edits.\n"
               + changed_beh_block
               + "\n### Verified Release Gate\n"
-              f"- **CI Run (exact commit `{sha}`):** {ci_url}\n"
+              f"- **CI Run (tested the tree of commit `{sha}`):** {ci_url}\n"
               f"- **Pinned SDK Checkout (`siblings.lock`):** `mkduncan/PeripheralLink` `{sdk_tag}` (`{sdk_sha}`)\n"
               f"- **ABI, Interop & Packaged Verification:** Loaded through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verified against upstream `ser2net` over a Linux kernel PTY (`V3`) in both header configurations (Config A built against SDK `v0.1.2` `b99aebe` ABI v1 headers via v2-to-v1 fallback: `{cfg_a_p}/{cfg_a_tot}`; Config B built against the pinned SDK headers: `{cfg_b_p}/{cfg_b_tot}`). `verify-package` unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) across five runners (`windows-2025`, `windows-2022`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-15`) and loads the packaged shared library through `pl-cli --plugin` before publishing (`ser2net` checked on Linux).\n"
               "- **Fidelity Labels:** `V1` (in-process simulated), `V2` (loopback TCP), `V3` (Linux `ser2net` PTY interop in the CI run above); physical RFC 2217 hardware (`V5`) is untested.\n"
@@ -545,7 +545,7 @@ jobs:
               "- **Integrity & Provenance:** Build-derived CycloneDX 1.5 SBOM (`sbom-provider-rfc2217.cdx.json`), `SHA256SUMS.txt`, `NOTICE.txt`, and SLSA build-provenance attestations.\n"
               "- **License:** MIT License (`Copyright (c) 2026 Michael Duncan`).\n\n"
               "### Comparison vs v0.2.4\n"
-              f"- Updates baseline comparison from `v0.2.3` to `v0.2.4`, targets version `{ver}` pinned to `{sdk_tag}` (`{sdk_sha[:7]}`), and verifies the full CI suite via same-tree or exact-commit gating.\n"
+              f"- `{ver}` is built against SDK `{sdk_tag}` (`{sdk_sha[:7]}`).\n"
               + size_line
               + f"- No regressions in test counts: Config A (`v0.1.2` headers) `{cfg_a_p}/{cfg_a_tot}` and Config B (pinned SDK headers) `{cfg_b_p}/{cfg_b_tot}` `ser2net` interop, `{jobs_passed}/{jobs_total}` CI jobs, and `60s` push `fuzz_rfc2217_wire` with `0` findings.\n"
           )
