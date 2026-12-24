@@ -51,28 +51,39 @@ jobs:
           PY
 
   ci-gate:
-    name: Exact-Commit Green CI Gate
+    name: Exact-Commit or Same-Tree Green CI Gate
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       ci_url: ${{ steps.gate.outputs.ci_url }}
       ci_run_id: ${{ steps.gate.outputs.ci_run_id }}
     steps:
-      - name: Verify Exact-Commit Green CI Gate
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify Exact-Commit or Same-Tree Green CI Gate
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          RES=$(gh run list -R "${{ github.repository }}" --workflow ci.yml --commit "${{ github.sha }}" --status completed --json conclusion,url,event --jq '[.[] | select(.event != "pull_request")][0] | "\(.conclusion // "")|\(.url // "")"')
-          CONC="${RES%%|*}"
-          CI_URL="${RES#*|}"
-          if [ "$CONC" != "success" ] || [ -z "$CI_URL" ]; then
-            echo "::error::Release gate blocked: latest non-PR ci.yml run for commit ${{ github.sha }} is '${CONC:-missing}' (expected 'success')"
+          rm -f /tmp/ci-gate.out
+          python3 scripts/find_same_tree_ci_run.py \
+            --repo "${{ github.repository }}" \
+            --commit "${{ github.sha }}" \
+            --require-interop-artifact \
+            --github-output /tmp/ci-gate.out
+          if ! grep -qx 'found=true' /tmp/ci-gate.out; then
+            echo "::error::Release gate blocked: no full green ci.yml run (exact commit or same tree) with live rfc2217-interop-summary artifact found for ${{ github.sha }}"
+            exit 1
+          fi
+          CI_URL="$(awk -F= '/^run_url=/{print $2}' /tmp/ci-gate.out)"
+          CI_RUN_ID="$(awk -F= '/^run_id=/{print $2}' /tmp/ci-gate.out)"
+          if [ -z "$CI_URL" ] || [ -z "$CI_RUN_ID" ]; then
+            echo "::error::Release gate blocked: missing run_url or run_id in gate output"
             exit 1
           fi
           echo "ci_url=${CI_URL}" >> "$GITHUB_OUTPUT"
-          CI_RUN_ID="$(python3 -c 'import re, sys; m=re.search(r"/actions/runs/(\d+)", sys.argv[1]); assert m; print(m.group(1))' "$CI_URL")"
           echo "ci_run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
           echo "Verified green CI run: ${CI_URL} (id=${CI_RUN_ID})"
 
@@ -462,7 +473,7 @@ jobs:
           rm -rf /tmp/rfc-interop-dl
           gh run download "${CI_RUN_ID}" -R "${{ github.repository }}" -n rfc2217-interop-summary -D /tmp/rfc-interop-dl
           gh run view "${CI_RUN_ID}" -R "${{ github.repository }}" --json jobs > /tmp/rfc-ci-jobs.json
-          gh api "repos/${{ github.repository }}/releases/tags/v0.2.3" > /tmp/rfc-prev-release.json
+          gh api "repos/${{ github.repository }}/releases/tags/v0.2.4" > /tmp/rfc-prev-release.json
           python3 - <<'PY'
           import glob, json, os, re
           tag = os.environ["GITHUB_REF_NAME"]
@@ -510,8 +521,8 @@ jobs:
           prev_assets = {a["name"]: int(a["size"]) for a in prev_rel.get("assets", []) if "name" in a and "size" in a}
           size_parts = []
           for suffix in ("linux-x64.tar.gz", "macos-arm64.tar.gz", "windows-x64.zip"):
-              old_name = f"peripherallink-provider-rfc2217-v0.2.3-{suffix}"
-              assert old_name in prev_assets, f"Missing baseline asset {old_name} in v0.2.3 release"
+              old_name = f"peripherallink-provider-rfc2217-v0.2.4-{suffix}"
+              assert old_name in prev_assets, f"Missing baseline asset {old_name} in v0.2.4 release"
               old_sz = prev_assets[old_name]
               matches = sorted(glob.glob(f"dist/peripherallink-provider-rfc2217-*-{suffix}"))
               assert len(matches) == 1, f"Expected 1 archive for {suffix}, got {matches}"
@@ -520,7 +531,7 @@ jobs:
               pct = (diff_b / old_sz) * 100.0
               plat_label = suffix.split(".")[0]
               size_parts.append(f"`{plat_label}` `{old_sz}` -> `{new_sz}` B (`{diff_b:+d}` B, `{pct:+.2f}%`)")
-          size_line = "- **Archive sizes vs `v0.2.3`:** " + "; ".join(size_parts) + ".\n"
+          size_line = "- **Archive sizes vs `v0.2.4`:** " + "; ".join(size_parts) + ".\n"
           notes = (
               f"## PeripheralLink-Provider-Rfc2217 `{tag}` (Pre-1.0 Engineering Preview)\n\n"
               "Out-of-tree RFC 2217 (`0x2C`) remote serial transport provider built solely against `pl/extension_abi.h` (Extension ABI v1/v2) with zero core SDK edits.\n"
@@ -533,8 +544,8 @@ jobs:
               "- **Included Binaries:** `linux-x64` (`.so`), `windows-x64` (`.dll`), and `macos-arm64` (`.dylib`) shared plugin archives.\n"
               "- **Integrity & Provenance:** Build-derived CycloneDX 1.5 SBOM (`sbom-provider-rfc2217.cdx.json`), `SHA256SUMS.txt`, `NOTICE.txt`, and SLSA build-provenance attestations.\n"
               "- **License:** MIT License (`Copyright (c) 2026 Michael Duncan`).\n\n"
-              "### Comparison vs v0.2.3\n"
-              f"- Updates version strings from `0.2.3` to `{ver}`, advances the `siblings.lock` SDK pin from `v0.5.1` (`5b63ba7`) to `{sdk_tag}` (`{sdk_sha[:7]}`), switches release builds to static C/C++ runtimes on oldest supported runners (`ubuntu-22.04`, `windows-2022`, macOS `13.3`) verified across all five `verify-package` runners, replaces hardcoded archive-size baselines with dynamic `gh api` lookups against `v0.2.3`, and syncs pagination-hardened `scripts/check_release_notes.py`.\n"
+              "### Comparison vs v0.2.4\n"
+              f"- Updates baseline comparison from `v0.2.3` to `v0.2.4`, targets version `{ver}` pinned to `{sdk_tag}` (`{sdk_sha[:7]}`), and verifies the full CI suite via same-tree or exact-commit gating.\n"
               + size_line
               + f"- No regressions in test counts: Config A (`v0.1.2` headers) `{cfg_a_p}/{cfg_a_tot}` and Config B (pinned SDK headers) `{cfg_b_p}/{cfg_b_tot}` `ser2net` interop, `{jobs_passed}/{jobs_total}` CI jobs, and `60s` push `fuzz_rfc2217_wire` with `0` findings.\n"
           )
