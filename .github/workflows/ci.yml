@@ -6,25 +6,171 @@ on:
     branches: [ main, 'ci/**' ]
   pull_request:
     branches: [ main ]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
+  ci-gate:
+    name: CI Gate (Docs-Only & Same-Tree Check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.gate.outputs.docs_only }}
+      skip_heavy: ${{ steps.gate.outputs.skip_heavy }}
+      is_draft: ${{ steps.gate.outputs.is_draft }}
+      run_quick: ${{ steps.gate.outputs.run_quick }}
+      run_full: ${{ steps.gate.outputs.run_full }}
+      tree_sha: ${{ steps.gate.outputs.tree_sha }}
+      matched_run_id: ${{ steps.gate.outputs.matched_run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Self-Test Release Notes & Same-Tree CI Gates
+        run: |
+          set -euo pipefail
+          python3 scripts/check_release_notes.py --self-test
+          python3 scripts/find_same_tree_ci_run.py --self-test
+      - name: Evaluate CI Budget Gate
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          PR_DRAFT: ${{ github.event.pull_request.draft && 'true' || 'false' }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          set -euo pipefail
+          TREE_SHA="$(git rev-parse HEAD^{tree})"
+          echo "Checked-out tree SHA: ${TREE_SHA}"
+          DOCS_ONLY="false"
+          SKIP_HEAVY="false"
+          IS_DRAFT="false"
+          MATCHED_RUN_ID=""
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$PR_DRAFT" = "true" ]; then
+              IS_DRAFT="true"
+            fi
+            if [ -n "$PR_BASE_SHA" ]; then
+              git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$PR_BASE_SHA"
+              CHANGED="$(git diff --name-only "$PR_BASE_SHA" HEAD)"
+              if python3 - "$CHANGED" <<'PY'
+          import sys
+          files = [ln.strip() for ln in sys.argv[1].splitlines() if ln.strip()]
+          if not files:
+              sys.exit(1)
+          for f in files:
+              if f == "docs" or f.startswith("docs/") or f.endswith(".md"):
+                  continue
+              sys.exit(1)
+          print(f"Docs-only PR ({len(files)} file(s)): skipping heavy jobs")
+          PY
+              then
+                DOCS_ONLY="true"
+              fi
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" = "refs/heads/main" ]; then
+            rm -f /tmp/same-tree.out
+            python3 scripts/find_same_tree_ci_run.py \
+              --repo "$REPO" \
+              --commit "$SHA" \
+              --current-run-id "$RUN_ID" \
+              --require-interop-artifact \
+              --github-output /tmp/same-tree.out
+            if grep -qx 'found=true' /tmp/same-tree.out; then
+              SKIP_HEAVY="true"
+              MATCHED_RUN_ID="$(awk -F= '/^run_id=/{print $2}' /tmp/same-tree.out)"
+              echo "Skipping heavy jobs: matched full run ${MATCHED_RUN_ID} for tree ${TREE_SHA}"
+            fi
+          fi
+
+          if [ "$DOCS_ONLY" = "true" ] || [ "$SKIP_HEAVY" = "true" ]; then
+            RUN_QUICK="false"
+            RUN_FULL="false"
+          elif [ "$IS_DRAFT" = "true" ]; then
+            RUN_QUICK="true"
+            RUN_FULL="false"
+          else
+            RUN_QUICK="true"
+            RUN_FULL="true"
+          fi
+
+          {
+            echo "docs_only=${DOCS_ONLY}"
+            echo "skip_heavy=${SKIP_HEAVY}"
+            echo "is_draft=${IS_DRAFT}"
+            echo "run_quick=${RUN_QUICK}"
+            echo "run_full=${RUN_FULL}"
+            echo "tree_sha=${TREE_SHA}"
+            echo "matched_run_id=${MATCHED_RUN_ID}"
+          } >> "$GITHUB_OUTPUT"
+
   windows-msvc:
+    name: Windows x64 (Modern)
+    runs-on: windows-2025
+    needs: ci-gate
+    if: needs.ci-gate.outputs.run_quick == 'true'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PeripheralLink-Provider-Rfc2217
+      - name: Read Pinned SDK SHA (siblings.lock)
+        id: lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+          "$PY" - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json
+          with open("PeripheralLink-Provider-Rfc2217/siblings.lock", "r", encoding="utf-8") as f:
+              sibs = {s["repo"]: s for s in json.load(f)["siblings"]}
+          print(f"sdk_sha={sibs['mkduncan/PeripheralLink']['sha']}")
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PeripheralLink
+          ref: ${{ steps.lock.outputs.sdk_sha }}
+          path: PeripheralLink
+      - name: Verify Pinned SDK SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          got="$(git -C PeripheralLink rev-parse HEAD)"
+          echo "Pinned PeripheralLink: $got"
+          test "$got" = "${{ steps.lock.outputs.sdk_sha }}"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build & Run Standalone RFC 2217 Test Suite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S PeripheralLink-Provider-Rfc2217 -B PeripheralLink-Provider-Rfc2217/build/x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build PeripheralLink-Provider-Rfc2217/build/x64
+          ctest --test-dir PeripheralLink-Provider-Rfc2217/build/x64 --output-on-failure
+
+  windows-msvc-extra:
     name: Windows ${{ matrix.arch }} (${{ matrix.label }})
     runs-on: windows-2025
+    needs: ci-gate
+    if: needs.ci-gate.outputs.run_full == 'true'
     timeout-minutes: 20
     strategy:
       matrix:
         include:
-          - arch: x64
-            label: Modern
-            extra: ""
           - arch: x86
             label: Modern 32-bit
             extra: ""
@@ -91,6 +237,8 @@ jobs:
   linux-gcc:
     name: Linux GCC (.so ABI v1 + ser2net V3 Interop)
     runs-on: ubuntu-24.04
+    needs: ci-gate
+    if: needs.ci-gate.outputs.run_quick == 'true'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -136,6 +284,8 @@ jobs:
   linux-clang-fuzz:
     name: Linux Clang (ASan + Fatal UBSan + 60s Wire Fuzz)
     runs-on: ubuntu-24.04
+    needs: ci-gate
+    if: needs.ci-gate.outputs.run_full == 'true'
     timeout-minutes: 20
     env:
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
@@ -187,6 +337,8 @@ jobs:
   macos-clang:
     name: macOS Clang (.dylib ABI v1)
     runs-on: macos-15
+    needs: ci-gate
+    if: needs.ci-gate.outputs.run_full == 'true'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -235,8 +387,10 @@ jobs:
           done
 
   sdk-loader-abi-interop:
-    name: Linux SDK Loader + ser2net 27/27 Interop (v0.1.2 & pinned headers)
+    name: Linux SDK Loader + ser2net 27/27 Interop (v0.1.2 & pinned headers) [tree=${{ needs.ci-gate.outputs.tree_sha }}]
     runs-on: ubuntu-24.04
+    needs: ci-gate
+    if: needs.ci-gate.outputs.run_quick == 'true'
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
