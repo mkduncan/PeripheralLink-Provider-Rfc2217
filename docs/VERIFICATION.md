@@ -1,4 +1,4 @@
-# Verification Ledger - `PeripheralLink-Provider-Rfc2217` (`v0.2.4`)
+# Verification Ledger - `PeripheralLink-Provider-Rfc2217` (`v0.2.5`)
 
 Every build and test run cited for `PeripheralLink-Provider-Rfc2217` is recorded below from clean, committed trees using standard free GitHub-hosted runners and local host verification.
 

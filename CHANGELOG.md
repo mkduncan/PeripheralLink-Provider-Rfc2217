@@ -4,6 +4,14 @@ All notable changes to `PeripheralLink-Provider-Rfc2217` are documented in this 
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-26
+
+### Added
+- **The packaged plugin is also checked with the published SDK (`scripts/verify_packaged_plugin.py`, `.github/workflows/release.yml`):** on all five release runners the unpacked plugin archive is now loaded by the `pl-cli` from the SDK's published archive, in addition to one built from the pinned commit. The SDK archive must match the digest in that release's `SHA256SUMS.txt`, and the SDK's tag must point to the commit in `siblings.lock`. `--sdk-archive` and `--sdk-sums` run the same check on a downloaded archive.
+
+### Changed
+- **Version bump:** `0.2.4` to `0.2.5`. The provider's behaviour is unchanged.
+
 ## [0.2.4] - 2026-12-23
 
 ### Changed behaviour
