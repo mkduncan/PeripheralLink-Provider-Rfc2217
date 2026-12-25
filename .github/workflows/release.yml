@@ -239,6 +239,27 @@ jobs:
               --platform "${PLAT}" \
               --pl-cli "$PWD/build-sdk-mac/pl-cli"
           fi
+      - name: Verify Unpacked Plugin Archive with the Published SDK Archive
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_REPO: ${{ github.repository_owner }}/PeripheralLink
+          SDK_TAG: ${{ needs.resolve-siblings.outputs.sdk_tag }}
+          SDK_SHA: ${{ needs.resolve-siblings.outputs.sdk_sha }}
+          PLAT: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          TAG_SHA="$(gh api "repos/${SDK_REPO}/commits/refs/tags/${SDK_TAG}" --jq .sha)"
+          echo "Published SDK ${SDK_TAG}: ${TAG_SHA}"
+          test "$TAG_SHA" = "$SDK_SHA"
+          gh release download "$SDK_TAG" -R "$SDK_REPO" -D sdk-dl \
+            -p "peripherallink-${SDK_TAG}-${PLAT}.*" -p SHA256SUMS.txt
+          python3 PeripheralLink-Provider-Rfc2217/scripts/verify_packaged_plugin.py \
+            --archive out/peripherallink-provider-rfc2217-*-"$PLAT".tar.gz \
+            --platform "$PLAT" \
+            --sdk-archive sdk-dl/peripherallink-*-"$PLAT".* \
+            --sdk-sums sdk-dl/SHA256SUMS.txt
       - name: Build, Test, Capture Dependencies & Archive (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -385,6 +406,30 @@ jobs:
             --archive $archives[0].FullName `
             --platform "${{ matrix.platform }}" `
             --pl-cli "$PWD/build-sdk/pl-cli.exe"
+      - name: Verify Unpacked Plugin Archive with the Published SDK Archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_REPO: ${{ github.repository_owner }}/PeripheralLink
+          SDK_TAG: ${{ needs.resolve-siblings.outputs.sdk_tag }}
+          SDK_SHA: ${{ needs.resolve-siblings.outputs.sdk_sha }}
+          PLAT: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          TAG_SHA="$(gh api "repos/${SDK_REPO}/commits/refs/tags/${SDK_TAG}" --jq .sha)"
+          echo "Published SDK ${SDK_TAG}: ${TAG_SHA}"
+          test "$TAG_SHA" = "$SDK_SHA"
+          gh release download "$SDK_TAG" -R "$SDK_REPO" -D sdk-dl \
+            -p "peripherallink-${SDK_TAG}-${PLAT}.*" -p SHA256SUMS.txt
+          PY=python3
+          if [ "$RUNNER_OS" = "Windows" ]; then PY=python; fi
+          EXTRA=()
+          if [ "$RUNNER_OS" = "Linux" ]; then EXTRA=(--with-ser2net); fi
+          "$PY" repo-scripts/scripts/verify_packaged_plugin.py \
+            --archive pkg-dl/out/* \
+            --platform "$PLAT" \
+            --sdk-archive sdk-dl/peripherallink-*-"$PLAT".* \
+            --sdk-sums sdk-dl/SHA256SUMS.txt ${EXTRA[@]+"${EXTRA[@]}"}
 
   publish-release:
     name: Generate SBOM, Attest & Publish Pre-Release
@@ -539,7 +584,7 @@ jobs:
               + "\n### Verified Release Gate\n"
               f"- **CI Run (tested the tree of commit `{sha}`):** {ci_url}\n"
               f"- **Pinned SDK Checkout (`siblings.lock`):** `mkduncan/PeripheralLink` `{sdk_tag}` (`{sdk_sha}`)\n"
-              f"- **ABI, Interop & Packaged Verification:** Loaded through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verified against upstream `ser2net` over a Linux kernel PTY (`V3`) in both header configurations (Config A built against SDK `v0.1.2` `b99aebe` ABI v1 headers via v2-to-v1 fallback: `{cfg_a_p}/{cfg_a_tot}`; Config B built against the pinned SDK headers: `{cfg_b_p}/{cfg_b_tot}`). `verify-package` unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) across five runners (`windows-2025`, `windows-2022`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-15`) and loads the packaged shared library through `pl-cli --plugin` before publishing (`ser2net` checked on Linux).\n"
+              f"- **ABI, Interop & Packaged Verification:** Loaded through the pinned SDK's `ProviderRegistry::load_plugin()` loader and verified against upstream `ser2net` over a Linux kernel PTY (`V3`) in both header configurations (Config A built against SDK `v0.1.2` `b99aebe` ABI v1 headers via v2-to-v1 fallback: `{cfg_a_p}/{cfg_a_tot}`; Config B built against the pinned SDK headers: `{cfg_b_p}/{cfg_b_tot}`). `verify-package` unpacks all three release archives (`linux-x64`, `windows-x64`, `macos-arm64`) across five runners (`windows-2025`, `windows-2022`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-15`) and loads the packaged shared library through `pl-cli --plugin` before publishing, with a `pl-cli` built from the pinned SDK commit and with the one in the SDK's published `{sdk_tag}` archive (`ser2net` checked on Linux).\n"
               "- **Fidelity Labels:** `V1` (in-process simulated), `V2` (loopback TCP), `V3` (Linux `ser2net` PTY interop in the CI run above); physical RFC 2217 hardware (`V5`) is untested.\n"
               "- **Included Binaries:** `linux-x64` (`.so`), `windows-x64` (`.dll`), and `macos-arm64` (`.dylib`) shared plugin archives.\n"
               "- **Integrity & Provenance:** Build-derived CycloneDX 1.5 SBOM (`sbom-provider-rfc2217.cdx.json`), `SHA256SUMS.txt`, `NOTICE.txt`, and SLSA build-provenance attestations.\n"
