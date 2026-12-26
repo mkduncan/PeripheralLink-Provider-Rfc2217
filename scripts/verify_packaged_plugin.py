@@ -16,10 +16,15 @@ Checks:
      actually observed `@ID?` on the wire.
   6. Optionally (`--with-ser2net` on Linux), runs the same live check through
      upstream `ser2net` + `socat` PTY and asserts `PL-PKG-SER2NET-OK`.
+
+`pl-cli` is either a built executable (`--pl-cli`) or the one inside a published
+SDK archive (`--sdk-archive`), whose digest must match the release's
+SHA256SUMS.txt (`--sdk-sums`).
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import select
@@ -84,6 +89,24 @@ def _safe_extract(archive_path: Path, dest: Path) -> None:
             tf.extractall(dest_resolved)
     else:
         raise ValueError(f"Unsupported archive format: {archive_path}")
+
+
+def _unpack_sdk_cli(sdk_archive: Path, sums_path: Path, dest: Path) -> str:
+    digest = hashlib.sha256(sdk_archive.read_bytes()).hexdigest()
+    listed = {
+        name.lstrip("*"): sha.lower()
+        for sha, name in (line.split(maxsplit=1) for line in sums_path.read_text(encoding="utf-8").splitlines() if line.strip())
+    }
+    if listed.get(sdk_archive.name) != digest:
+        raise AssertionError(
+            f"{sdk_archive.name}: SHA-256 {digest} != {listed.get(sdk_archive.name)} in {sums_path.name}"
+        )
+    _safe_extract(sdk_archive, dest)
+    for rel in ("bin/pl-cli.exe", "bin/pl-cli"):
+        if (dest / rel).is_file():
+            print(f"PUBLISHED_SDK_ARCHIVE_OK archive={sdk_archive.name} sha256={digest}")
+            return str(dest / rel)
+    raise AssertionError(f"No bin/pl-cli in {sdk_archive.name}")
 
 
 class _Rfc2217LoopbackServer:
@@ -472,9 +495,42 @@ def run_self_test(platform: str, built_plugin: Path, pl_cli: str) -> None:
         else:
             raise AssertionError("Expected corrupt-plugin archive to fail verification")
 
+        def make_sdk(name: str, cli_dir: str) -> Path:
+            st = root / name
+            (st / cli_dir).mkdir(parents=True)
+            shutil.copy2(pl_cli, st / cli_dir / Path(pl_cli).name)
+            arch = root / f"{name}{ext}"
+            _write_synthetic_archive(st, arch, platform)
+            return arch
+
+        def sdk_verdict(name: str, arch: Path, listed_sha: str) -> str:
+            sums = root / f"{name}.sums"
+            sums.write_text(f"{listed_sha}  {arch.name}\n", encoding="utf-8", newline="\n")
+            try:
+                cli = _unpack_sdk_cli(arch, sums, root / f"{name}_unpacked")
+            except AssertionError as e:
+                return str(e)
+            verify_archive(clean_arch, platform, cli, with_ser2net=False)
+            return "pass"
+
+        sdk = make_sdk("sdk", "bin")
+        no_cli = make_sdk("sdk_no_cli", "tools")
+        sdk_sha = hashlib.sha256(sdk.read_bytes()).hexdigest()
+        no_cli_sha = hashlib.sha256(no_cli.read_bytes()).hexdigest()
+        verdict = sdk_verdict("sdk_good", sdk, sdk_sha)
+        if verdict != "pass":
+            raise AssertionError(f"Expected the SDK archive to be accepted: {verdict}")
+        verdict = sdk_verdict("sdk_bad_sum", sdk, "0" * 64)
+        if "SHA-256" not in verdict:
+            raise AssertionError(f"Expected a wrong SDK digest to be refused: {verdict}")
+        verdict = sdk_verdict("sdk_no_cli", no_cli, no_cli_sha)
+        if "No bin/pl-cli" not in verdict:
+            raise AssertionError(f"Expected an SDK archive without pl-cli to be refused: {verdict}")
+
     print(
         f"PACKAGED_PLUGIN_SELF_TEST_OK platform={platform} "
-        "clean=pass missing_plugin=fail corrupt_plugin=fail"
+        "clean=pass missing_plugin=fail corrupt_plugin=fail "
+        "sdk_archive=pass sdk_wrong_digest=fail sdk_without_cli=fail"
     )
 
 
@@ -482,20 +538,27 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--archive", help="Path to .zip or .tar.gz release archive")
     ap.add_argument("--platform", required=True, choices=sorted(PLUGIN_REL_MAP.keys()))
-    ap.add_argument("--pl-cli", required=True, help="Path to pl-cli executable")
+    cli = ap.add_mutually_exclusive_group(required=True)
+    cli.add_argument("--pl-cli", help="Path to pl-cli executable")
+    cli.add_argument("--sdk-archive", help="Path to a published SDK archive whose bin/pl-cli is used")
+    ap.add_argument("--sdk-sums", help="Path to the SDK release's SHA256SUMS.txt (required for --sdk-archive)")
     ap.add_argument("--with-ser2net", action="store_true", help="Also verify via ser2net + socat PTY (Linux)")
     ap.add_argument("--self-test", action="store_true", help="Run clean/missing/corrupt archive self-test")
     ap.add_argument("--plugin", help="Path to built plugin library (required for --self-test)")
     args = ap.parse_args()
 
+    if args.sdk_archive and not args.sdk_sums:
+        ap.error("--sdk-archive requires --sdk-sums")
     if args.self_test:
-        if not args.plugin:
-            ap.error("--self-test requires --plugin")
+        if not args.plugin or not args.pl_cli:
+            ap.error("--self-test requires --plugin and --pl-cli")
         run_self_test(args.platform, Path(args.plugin), args.pl_cli)
     else:
         if not args.archive:
             ap.error("--archive is required unless --self-test is set")
-        verify_archive(Path(args.archive), args.platform, args.pl_cli, with_ser2net=args.with_ser2net)
+        with tempfile.TemporaryDirectory(prefix="pl_pkg_sdk_") as td:
+            pl_cli = args.pl_cli or _unpack_sdk_cli(Path(args.sdk_archive), Path(args.sdk_sums), Path(td))
+            verify_archive(Path(args.archive), args.platform, pl_cli, with_ser2net=args.with_ser2net)
     return 0
 
 
